@@ -24,7 +24,7 @@ const api={post:async(path,body)=>{
   if(body.op==="companion-models"){
     assert.equal(body.base_url,"https://test.example/v1");
     assert.equal(body.key,"example-key");
-    return {success:true,models:["gpt-new","gpt-image"],choices:{model:["gpt-new"],image_model:["gpt-image"],audio_model:[],tts_model:[]}};
+    return {success:true,models:["gpt-new","gpt-image","deepseek-v4-flash","tripo-3d"],choices:{model:["gpt-new","deepseek-v4-flash"],image_model:["gpt-image"],audio_model:[],tts_model:[]}};
   }
   if(body.op==="companion-save"){
     if(failSave)return {success:false,message:"未通过校验"};
@@ -82,15 +82,16 @@ async function click(label){
   assert.equal(field("对话模型").props.value,"gpt-manual");
   assert(field("对话模型列表") && field("图像生成与编辑列表"));
   assert(!field("语音识别列表")&&!field("语音合成列表"));
+  fill("对话模型列表","deepseek-v4-flash");
   fill("图像生成与编辑列表","gpt-image");
   const save=async()=>{await find(component,n=>n.tag==="form"&&n.props.autoComplete==="off").props.onSubmit({preventDefault(){}});render();};
   await save();
   assert.equal(field("API 密钥").props.value,"example-key");
-  assert.equal(field("对话模型").props.value,"gpt-manual");
+  assert.equal(field("对话模型").props.value,"deepseek-v4-flash");
   failSave=false;await save();
   assert.equal(field("API 密钥").props.value,"");
   await component.props.actions.props.onClick();render();
-  assert.equal(field("对话模型").props.value,"gpt-manual");
+  assert.equal(field("对话模型").props.value,"deepseek-v4-flash");
   assert.equal(field("图像生成与编辑").props.value,"gpt-image");
   console.log("Settings card: group actions, editable dropdowns, error retry, save and refresh OK");
 })().catch(err=>{console.error(err);process.exitCode=1;});

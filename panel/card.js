@@ -46,9 +46,12 @@ function LocalQQDesk({api}) {
       const r=await api.post("/api/system/qqdesk",{op:"companion-models",bot:data.bot,owner:data.owner,base_url:base,key},{acceptErrors:true});
       if(!r.success||!r.choices)throw Error(r.message||"服务未返回模型列表");
       const c=r.choices;
-      setModels(c);
+      const listed=new Set(Object.values(c).flat());
+      const other=r.models.filter(id=>!listed.has(id));
+      setModels({...c,other});
       const found=[["model","对话"],["image_model","图像"],["audio_model","识别"],["tts_model","合成"]]
         .filter(([k])=>c[k]?.length).map(([k,label])=>label+" "+c[k].length);
+      if(other.length)found.push("其他 "+other.length);
       setFetchMsg("已读取 "+r.models.length+" 个模型 · "+(found.join("  /  ")||"没有匹配项，可手动填写"));
     }catch(e){setFetchMsg("读取失败 · "+(e.message||"请稍后重试"));}
     finally{setBusy(false);}
@@ -62,7 +65,7 @@ function LocalQQDesk({api}) {
   function modelField(label,kind,value,setter){
     const options=models[kind]||[];
     return h("div",{className:"ld-model"},
-      h("label",null,label,h("input",{"aria-label":label,placeholder:kind==="model"?"请输入 GPT 模型 ID":"留空关闭，可手动输入 ID",
+      h("label",null,label,h("input",{"aria-label":label,placeholder:kind==="model"?"输入对话模型 ID":"留空关闭，可手动输入 ID",
         value,onChange:edit(setter),disabled:busy,spellCheck:false,autoComplete:"off"})),
       options.length>0&&h("select",{"aria-label":label+"列表",value:options.includes(value)?value:"",disabled:busy,onChange:edit(setter)},
         h("option",{value:"",disabled:true},"选择模型（"+options.length+"）"),
@@ -187,13 +190,17 @@ function LocalQQDesk({api}) {
               modelField("图像生成与编辑","image_model",imageModel,setImageModel),
               modelField("语音识别","audio_model",audioModel,setAudioModel),
               modelField("语音合成","tts_model",ttsModel,setTtsModel)),
-            hint("列表按服务标记和模型名称分类。生图、编辑和语音功能需要服务支持对应接口。"),
+            !!models.other?.length&&h("details",{className:"ld-other-models"},
+              h("summary",null,"其他模型（"+models.other.length+"）"),
+              hint("这里包括其他用途和未识别的型号。如已确认支持对话，可手填模型 ID。"),
+              h("div",{style:{overflowWrap:"anywhere"}},models.other.join(" · "))),
+            hint("对话支持 DeepSeek、Claude、Gemini、GPT 等。列表按服务标记与名称分类，实际可用性取决于服务。"),
             h("div",{className:"ld-options"},
               h("label",null,"思考等级",h("select",{"aria-label":"思考等级",disabled:busy,value:thinking,onChange:edit(setThinking)},
                 ...[["none","默认"],["low","低"],["medium","中"],["high","高"]].map(([id,title])=>h("option",{key:id,value:id},title+" · "+id)))),
               h("label",null,"短期记忆天数",h("input",{"aria-label":"短期记忆天数",disabled:busy,type:"number",min:0,max:365,required:true,value:memoryDays,onChange:edit(setMemoryDays)})),
               toggle("联网搜索",web,()=>{setWeb(!web);setDirty(true);setSaveMsg("");})),
-            hint("记忆天数受全局保留期限限制。思考等级只对兼容的对话模型生效。"),
+            hint("记忆天数受全局保留期限限制。GPT 和 o 系列可设置思考等级，其他模型使用服务默认值。"),
             h("div",{className:"ld-save"},
               h("button",{type:"submit",className:"console-button is-primary",disabled:busy},"保存梦幻精灵配置"),
               h("span",{role:saveMsg.startsWith("保存失败")?"alert":"status"},saveMsg||(dirty?"修改尚未保存":""))))),

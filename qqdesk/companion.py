@@ -253,8 +253,24 @@ class Companion:
             return "tts_model"
         if re.search(r"(?:^|[-_. ])(?:image|images|dall-e|seedream|imagen|flux|stable-diffusion|nano-banana)(?:$|[-_. ])",name) or re.search(r"images?/generations|openai-image|image-generation",caps):
             return "image_model"
-        if name.startswith("gpt-") and not re.search(r"audio|realtime|embedding|moderation|video",name):
+        if not name or re.search(r"(?:^|[-_. ])(?:audio|voice|realtime|embeddings?|embed|rerank\w*|moderation|video|seedance|3d|music|auto-review)(?:$|[-_. ])",name) or re.search(r"embeddings?|rerank|moderations?|video",caps):
+            return "other"
+        # Relays often omit capabilities, even for well-known chat models.
+        if (re.search(r"chat/completions|chat-completions|^chat$|/messages",caps)
+                or re.match(r"^(?:gpt|o[134]|deepseek|claude|gemini|qwen|qwq|glm|chatglm|kimi|moonshot|llama|mistral|mixtral|grok|doubao|yi|hunyuan|ernie|minimax|gemma|command-r|baichuan|cohere|step|internlm|vicuna|phi|chat)(?=[-_.\d]|$)",name)
+                or re.search(r"(?:^|[-_.])(?:chat|instruct)(?:[-_.]|$)",name)):
             return "model"
+        # Other aliases remain available for manual entry on compatible gateways.
+
+    @staticmethod
+    def chat_options(cfg, limit, effort):
+        name = cfg["model"].lower().split("/")[-1]
+        if not re.match(r"^(?:gpt-|o[134](?:-|$))", name):
+            return {"max_tokens":limit}
+        options = {"max_completion_tokens":limit}
+        if effort and effort != "none":
+            options["reasoning_effort"] = effort
+        return options
 
     def models(self, draft=None):
         base,key = self._connection(draft or {},self._config())
@@ -281,7 +297,7 @@ class Companion:
                 continue
             ids.add(name)
             kind = self._category(row)
-            if kind:
+            if kind in choices:
                 choices[kind].append(name)
         return {"models":sorted(ids),"choices":{k:sorted(v) for k,v in choices.items()}}
 
@@ -322,7 +338,8 @@ class Companion:
             value = req.get(name,"")
             require(isinstance(value,str) and re.fullmatch(r"\S{0,160}",value.strip()),"模型 ID 不能含空格或超过 160 个字符。")
             vals[name] = value.strip()
-        require(self._category({"id":vals["model"]})=="model", "对话模型请使用 gpt- 开头的 GPT 对话模型。")
+        require(vals["model"].strip("/") and self._category({"id":vals["model"]}) in ("model", None),
+                "请填写对话模型 ID，图像、语音等专用模型不能用于对话。")
         with self.lock, self.db:
             vals["base_url"],key = self._connection(req,self._config())
             if req.get("key"):
@@ -362,10 +379,9 @@ class Companion:
             messages.append({"role": "user", "content": content})
         else:
             messages.append({"role": "user", "content": text})
-        body = {"model": cfg["model"], "messages": messages, "stream": False,
-                "max_completion_tokens": min(520,int(cfg.get("companion_max_tokens", 520)))}
-        if cfg.get("thinking") and cfg["thinking"] != "none":
-            body["reasoning_effort"] = cfg["thinking"]
+        limit = min(520,int(cfg.get("companion_max_tokens", 520)))
+        body = {"model":cfg["model"], "messages":messages, "stream":False,
+                **self.chat_options(cfg,limit,cfg.get("thinking"))}
         result = self._request("/chat/completions", body, 75)
         answer = result.get("choices", [{}])[0].get("message", {}).get("content")
         if not isinstance(answer, str) or not answer.strip():

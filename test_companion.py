@@ -54,7 +54,7 @@ class CompanionTests(unittest.TestCase):
             c=Companion(None,path)
             req=dict(base_url="https://example.org/",model="gpt-manual",thinking="low",memory_days=3,
                      web=True,image_model="image-v1",audio_model="speech/stt",tts_model="custom-tts")
-            for edit in [dict(model="deepseek-chat"),dict(model="gpt-image-2"),dict(memory_days=366),
+            for edit in [dict(model=""),dict(model="abc xyz"),dict(model="doubao-seedance-2"),dict(model="gpt-image-2"),dict(memory_days=366),
                          dict(base_url="https://example.org/?key=bad"),dict(base_url="https://other.example.org")]:
                 with self.assertRaises(Refused):
                     c.configure({**req,**edit})
@@ -74,6 +74,25 @@ class CompanionTests(unittest.TestCase):
                 self.assertEqual(post.call_args.args[1]["model"],"image-v1")
             c.close()
 
+    def test_chat_aliases_persist_and_use_compatible_settings(self):
+        default=dict(base_url="https://example.org/v1",key="initial-key",model="gpt-initial")
+        with tempfile.TemporaryDirectory() as td,patch.object(Path,"read_text",return_value=json.dumps(default)):
+            path=str(Path(td)/"models.db")
+            for model in ("deepseek-v4-flash","relay/claude-sonnet-4-6","gemini-3-flash","my-local-model"):
+                c=Companion(None,path)
+                c.configure(dict(base_url=default["base_url"],model=model,thinking="high"))
+                c.close()
+                c=Companion(None,path)
+                self.assertEqual(c.settings()["model"],model)
+                with patch.object(c,"_request",return_value={"choices":[{"message":{"content":"收到"}}]}) as post:
+                    c.complete("private:100002","你好")
+                    body=post.call_args.args[1]
+                    self.assertEqual(body["model"],model)
+                    self.assertIn("max_tokens",body)
+                    self.assertNotIn("reasoning_effort",body)
+                    self.assertNotIn("max_completion_tokens",body)
+                c.close()
+
     def test_models_preview_and_failure(self):
         c=Companion(None,":memory:")
         self.addCleanup(c.close)
@@ -81,7 +100,10 @@ class CompanionTests(unittest.TestCase):
         with patch.object(Path,"read_text",return_value=json.dumps(default)),patch("urllib.request.build_opener") as client:
             ids=["gpt-test","gpt-image-2","gpt-test","whisper-1","gpt-4o-transcribe","gpt-mini-tts","test-voice","gpt-realtime","seedream-5"]
             resp=client.return_value.open.return_value.__enter__.return_value
-            resp.read.return_value=json.dumps(dict(data=[dict(id=x) for x in ids])).encode()
+            ids+=["deepseek-v4-flash","claude-sonnet-4-6","gemini-3-flash","gemini-3-image","Qwen3-32B",
+                  "gemini-embedding-2","doubao-seedance-2","tripo-3d-3.1","text-embedding-3","deepseek-reranker","gpt-audio"]
+            rows=[dict(id=x) for x in ids]+[dict(id="custom",supported_endpoint_types=["/v1/chat/completions"])]
+            resp.read.return_value=json.dumps(dict(data=rows)).encode()
             with self.assertRaises(Refused):
                 c.models({"base_url":"https://other.example"})
             client.assert_not_called()
@@ -89,7 +111,8 @@ class CompanionTests(unittest.TestCase):
             req=client.return_value.open.call_args.args[0]
             self.assertEqual(req.full_url,"https://other.example/v1/models")
             self.assertEqual(req.get_header("Authorization"),"Bearer new-test-key")
-            self.assertEqual(reply["choices"],dict(model=["gpt-test"],image_model=["gpt-image-2","seedream-5"],
+            self.assertEqual(reply["choices"],dict(model=["Qwen3-32B","claude-sonnet-4-6","custom","deepseek-v4-flash","gemini-3-flash","gpt-test"],
+                 image_model=["gemini-3-image","gpt-image-2","seedream-5"],
                  audio_model=["gpt-4o-transcribe","whisper-1"],tts_model=["gpt-mini-tts"]))
             self.assertNotIn("new-test-key",str(reply))
             resp.read.return_value=b"{}"

@@ -192,9 +192,8 @@ class Life:
                   "否则像熟人一样写一句自然的私聊，最多70字。计划只轻轻问近况，公告只说原文能确认的变化。"
                   "不编造经历、结果、时间、身份、链接、指令或消息来源。不催促，不推销。")
         body = dict(model=cfg["model"],messages=[dict(role="system",content=prompt),
-                    dict(role="user",content=json.dumps(data,ensure_ascii=False))],max_completion_tokens=320,stream=False)
-        if cfg.get("thinking") not in (None,"none"):
-            body["reasoning_effort"]="low"
+                    dict(role="user",content=json.dumps(data,ensure_ascii=False))],stream=False,
+                    **self.c.chat_options(cfg,320,"low" if cfg.get("thinking") not in (None,"none") else None))
         text = self.c._request("/chat/completions",body,45)["choices"][0]["message"]["content"]
         if (not isinstance(text,str) or not 4<=len(text.strip())<=100 or PRIVATE.search(text)
                 or re.search(r"SKIP|^\s*[/#＃]|@@|\n|CQ:|https?:|不发送|保持沉默",text,re.I)):
