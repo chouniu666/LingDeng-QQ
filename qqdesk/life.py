@@ -33,7 +33,7 @@ def fetch(url):
         return r.read(600_000).decode("gb18030", "replace")
 
 
-def bulletin(previous, interests):
+def latest_update(previous=''):
     """Read a fixed, public game source. No chat data in outgoing requests."""
     listing = fetch("https://xyq.163.com/news/update/")
     m = re.search(r'href="(?:https?:)?//xyq\.163\.com(/wh/\d{8}/\d+_\d+\.html)"', listing)
@@ -46,6 +46,11 @@ def bulletin(previous, interests):
         return previous, ""
     plain = html.unescape(re.sub("<[^>]+>", " ", body))
     plain = re.sub(r"\s+", " ", plain)
+    return path, plain.strip()
+
+
+def bulletin(previous, interests):
+    path, plain = latest_update(previous)
     highlights = []
     for key in interests:
         i = plain.find(key)

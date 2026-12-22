@@ -135,5 +135,107 @@ class CompanionTests(unittest.TestCase):
             c.close()
 
 
+class WebSearchTests(unittest.TestCase):
+    question = "联网搜索看看官服最近更新了啥？网游是怎样吐槽的？"
+    path = "/wh/20261218/4907_1323267.html"
+    article = "2026年12月22日维护 上周内容 旧活动 本周内容 资料片“筑梦成家”在部分服务器测试"
+
+    def setUp(self):
+        self.c = Companion(None,":memory:")
+        self.addCleanup(self.c.close)
+        self.cfg = dict(base_url="https://example.org/v1",key="test",model="test",web="1")
+        self.c._config = lambda: self.cfg
+
+    def test_routing(self):
+        from qqdesk.search import intent
+        for q in (self.question,"联网 梦幻西游","帮我查一下西游记","搜一下梦幻","最新公告","官服最近更新了啥？","请联网查询：天气","上网看看维护","查一下近期活动"):
+            self.assertTrue(intent(q),q)
+        for q in ("不用联网，官服最近更新了啥","你可以联网吗","联网搜索功能怎么用","最近我更新了电脑","我玩的是官服","搜索功能好难用","不要搜索"):
+            self.assertFalse(intent(q),q)
+
+    def test_private_and_disabled_do_not_call_out(self):
+        with patch("qqdesk.search.read") as read,patch("qqdesk.search.latest_update") as news,patch.object(self.c,"_request") as model:
+            for text in ("联网搜索我的群号 123456","联网搜索账号","搜一下我的 API key","联网搜索群聊记录","联网搜索邮箱","联网搜索 10.1.2.3","联网搜索 123 4567 1234","联网搜索\n私人话题"):
+                with self.assertRaises(Refused,msg=text):
+                    self.c.complete("private:100002",text,search=True)
+            self.cfg["web"]="0"
+            with self.assertRaisesRegex(Refused,"关闭"):
+                self.c.complete("private:100002",self.question,search=True)
+            for f in (read,news,model):
+                f.assert_not_called()
+
+    def test_latest_news_and_commentary_are_distinct(self):
+        from qqdesk.search import retrieve
+        with patch("qqdesk.search.latest_update",return_value=(self.path,self.article)),patch("qqdesk.search.searx",return_value=[
+                ("梦幻西游手游 玩家吐槽","筑梦成家","https://example.org/mobile",""),
+                ("梦幻西游 筑梦成家 玩家吐槽","上次维护","https://example.org/old","2020-11-03"),
+                ("梦幻西游 筑梦成家 玩家吐槽","玩家表示新玩法太贵","https://example.org/post",""),
+                ("梦幻西游 筑梦成家 玩家吐槽","玩家表示新玩法太贵","http://127.0.0.1/a","")]) as engine:
+            result = retrieve(self.question)
+            self.assertEqual([row[0] for row in result.rows],["网易公告","讨论摘录"])
+            self.assertIn("筑梦成家",engine.call_args.args[0])
+            self.assertNotIn("网游",engine.call_args.args[0])
+            answer = result.finish("摘要 https://made-up.example.org/fiction")
+            self.assertIn("https://xyq.163.com"+self.path,answer)
+            self.assertIn("https://example.org/post",answer)
+            self.assertNotIn("made-up",answer)
+
+    def test_no_irrelevant_results_or_history(self):
+        scope = "group:100001:100002"
+        self.c.remember(scope,"这是私人笔记")
+        with patch("qqdesk.search.latest_update",return_value=(self.path,self.article)),patch("qqdesk.search.searx",return_value=[
+                ("软件官网","截图软件","https://example.org/tool","")]),patch("qqdesk.search.duck",return_value=[]),patch.object(
+                self.c,"_request",return_value={"choices":[{"message":{"content":"本周是小范围测试。"}}]}) as model:
+            answer = self.c.complete(scope,self.question,search=True)
+            self.assertIn("还没查到",answer)
+            self.assertIn("小范围测试",answer)
+            self.assertIn("xyq.163.com",answer)
+            body = str(model.call_args.args[1])
+            self.assertIn("资料片",body)
+            self.assertNotIn("截图软件",body)
+            self.assertNotIn("私人笔记",body)
+
+    def test_no_evidence_or_timeout_skips_model(self):
+        with patch("qqdesk.search.read",side_effect=TimeoutError),patch.object(self.c,"_request") as model:
+            with self.assertRaisesRegex(Refused,"暂时"):
+                self.c.complete("private:100002","联网 搜索引擎",search=True)
+            model.assert_not_called()
+        with patch("qqdesk.search.read",side_effect=['{"results":[]}','{"results":[]}',""]),patch.object(self.c,"_request") as model:
+            with self.assertRaisesRegex(Refused,"没搜到"):
+                self.c.complete("private:100002","搜一下炼妖",search=True)
+            model.assert_not_called()
+
+    def test_chinese_engine_fallback(self):
+        from qqdesk.search import retrieve
+        fixture = json.dumps({"results":[{"title":"梦幻西游炼妖","url":"https://example.org/play","content":"技巧"}]})
+        with patch("qqdesk.search.read",side_effect=[TimeoutError,fixture]) as read:
+            result = retrieve("搜一下炼妖")
+            self.assertIn("engines=",read.call_args_list[0].args[0])
+            self.assertNotIn("engines=",read.call_args_list[1].args[0])
+            self.assertIn("梦幻西游炼妖",result.context())
+
+    def test_duck_redirect_and_model_timeout(self):
+        raw = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.python.org%2F&amp;rut=abc">Python</a><a class="result__snippet">Programming</a>'
+        with patch("qqdesk.search.read",side_effect=[TimeoutError,raw]),patch.object(self.c,"_request",side_effect=TimeoutError):
+            answer = self.c.complete("private:100002","联网搜索 Python 官网",search=True)
+            self.assertIn("https://www.python.org/",answer)
+            self.assertNotIn("rut=",answer)
+
+
+class SearchDispatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_actual_group_message(self):
+        from unittest.mock import AsyncMock
+        from qqdesk.service import Service
+        s = MagicMock()
+        s.asking = {}
+        s.model = AsyncMock()
+        question = WebSearchTests.question
+        s.desk.command = AsyncMock(return_value=("问",question))
+        await Service.dispatch(s,object(),("message","123456789","100002",question,"1",[]))
+        await s.asking["123456789"]
+        self.assertTrue(s.model.await_args.kwargs["search"])
+        self.assertEqual(s.model.await_args.args[2],question)
+
+
 if __name__ == "__main__":
     unittest.main()

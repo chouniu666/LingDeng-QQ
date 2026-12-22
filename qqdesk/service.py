@@ -14,6 +14,7 @@ from .automation import Automation
 from .accounts import account, registry, PrivateAccounts, SECOND
 from .commands import Commands, send
 from .companion import Companion
+from .search import intent
 from .harness import run as harness_run
 from .core import ACTIONS, FUN, Refused, Rejected, Unavailable
 
@@ -478,8 +479,8 @@ class Service:
         elif action=="改图" and arg and media:
             job=self.image_edit(g,u,arg,ws,media)
         elif prompt or media:
-            q=arg if action in ("语音","联网","看图","听语音") else prompt
-            job=self.model(g,u,q or "请分析附件。",ws,media,search=action=="联网",voice=action=="语音")
+            q=arg if action in ("语音","看图","听语音") else prompt
+            job=self.model(g,u,q or "请分析附件。",ws,media,search=intent(q),voice=action=="语音")
         else:
             return "直接发消息就好。可以看图、听语音、画图、联网，也能查看记忆列表或忘记指定内容。"
         self.asking[key]=asyncio.create_task(job)
