@@ -1,0 +1,10 @@
+*.deb
+*.zip
+*.tar*
+*.json
+*.log
+*.xlsx
+*.env
+data/
+/build-*/
+__pycache__/

@@ -1,0 +1,45 @@
+name: Verify deployment settings
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '35 4 * * *'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n build.sh
+          bash -n configure.sh
+          python3 -m compileall -q neronet qqdesk test_hermes.py
+          bash -n build-qqdesk.sh
+          bash -n configure-qqdesk.sh
+          node --check panel/card.js
+          bash -n migrate-profiles.sh
+          bash -n setup-dual.sh
+          bash -n runtime/boot.sh
+          bash -n runtime/worker.sh
+          bash -n secondary.sh
+          bash -n normalize-actions.sh
+          node test_panel.js
+          node test_overview.js
+          node test_runtime.mjs
+          node test_privacy.mjs
+          node --check runtime/extend.mjs
+          node --check panel/extend.mjs
+          python3 -m unittest test_qqdesk test_accounts test_automation test_companion test_life
+          python3 test_policy.py
+          python3 test_members.py
+          docker compose config --quiet
+          test "$(docker compose config --services | sort | xargs)" = "neronet qqdesk qqdesk-panel"
+          test "$(docker compose --profile '*' config --services | wc -l)" -eq 3
+      - run: python3 check.py
+        env:
+          GH_TOKEN: ${{ github.token }}

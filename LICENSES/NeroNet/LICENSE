@@ -1,0 +1,117 @@
+# NeroNet License
+
+Version: 2.2.2 (applies to NeroNet 2.2.2 and later)
+
+Copyright 2026 NeroNet 项目组 (NeroNet project group; GitHub: RinkaSK)
+
+This license is not an open source license. Source code and release packages are made public only for transparency, learning and noncommercial self-hosting.
+
+This license has a Chinese version ([LICENSE.zh-CN.md](LICENSE.zh-CN.md)) and an English version (this file). Both have the same content and the same effect; if they differ, the Chinese version prevails.
+
+## 1. Scope
+
+This license applies to NeroNet 2.2.2 and later versions released by the NeroNet project group. Versions 2.2.1 and earlier that have already been released remain under the PolyForm Noncommercial License 1.0.0 they were distributed with; this license does not apply to them retroactively.
+
+Third-party components of the software (listed in `THIRD_PARTY_NOTICES.md`, `native/licenses/` and `integrations/qq-bridge/adapter/`, and the bundled Node.js runtime) are provided under their own licenses and are not covered by this license.
+
+## 2. Definitions
+
+- **Project group**: the NeroNet project group (GitHub: RinkaSK), the licensor of the software.
+- **Software**: NeroNet as provided by the project group under this license, consisting of the Native components and the upper layer.
+- **Native components**: the program files in the `native/` folder of the installation, with their manifests and build descriptions, excluding third-party components in it.
+- **Upper layer**: every part of the software other than the Native components, including `app/`, `webui/`, `scripts/`, start and management scripts, integration tools and documentation.
+- **Official release package**: an installation package published by the project group on the official NeroNet GitHub releases page (<https://github.com/RinkaSK/NeroNet/releases>).
+- **Noncommercial purposes**: use by an individual for study, research, experiment, hobby, private entertainment or similar purposes, without any anticipated commercial application; and use by a charitable organization, educational institution, public research organization, public safety or health organization, environmental protection organization or government institution.
+- **Commercial use**: use of the software mainly to obtain commercial advantage or payment, including but not limited to: selling or reselling the software; providing paid hosting, deployment, setup or operation services based on the software; incorporating the software into a paid product or service; running the software to provide services to others for a fee. A use that is commercial use is not a noncommercial purpose, even when it is carried out by one of the noncommercial organizations above.
+- **You**: the individual or organization agreeing to this license.
+
+## 3. Acceptance
+
+By installing, running, copying, modifying or distributing the software, you agree to this license. If you do not agree, do not use the software.
+
+## 4. Upper layer
+
+### 4.1 Basic licenses
+
+The project group grants you the following licenses, for noncommercial purposes only:
+
+1. to use and copy the upper layer;
+2. to modify the upper layer;
+3. for noncommercial use by yourself or within your own organization, to build and modify installation packages or container images and deploy them on devices you control;
+4. to submit contributions (for example pull requests) to the official NeroNet repository;
+5. to redistribute complete, unmodified official release packages, together with this license.
+
+Installation packages and container images built or modified under item 3 may not be published to third parties; publishing them requires compliance with section 4.2 or written authorization from the project group.
+
+### 4.2 Community noncommercial releases
+
+If all of the following conditions are met, you may, without separate authorization, publish a modified version of the upper layer, or repackage the software and publish the result (for example container images, installers or bundles):
+
+1. it is for noncommercial purposes only, and no fee of any kind is charged;
+2. the release is prominently marked "unofficial" in its name, description and release page, with a link to the official NeroNet repository (<https://github.com/RinkaSK/NeroNet>);
+3. the Native components in it are taken unmodified from an official release package;
+4. the official logo and character artwork are not used for the release's own name, icon, pages or promotion; the release does not pretend to be official, and does not imply endorsement by the project group or that the project group provides any security assurance for it; marks already inside the software (for example in the management interface) may remain unchanged with the software;
+5. no QQ installation package is bundled;
+6. the full text of this license is included, and copyright, attribution and other notices are kept.
+
+If the project group has reasonable grounds to believe that a release has a security problem, or that it has caused actual harm to users, it may notify the publisher in writing to stop publishing it, stating the reasons; the publisher must stop after receiving the notice. Apart from this, the project group does not revoke releases that meet the conditions of this section.
+
+### 4.3 When written authorization is required
+
+Publishing that does not meet all conditions of section 4.2 requires prior written authorization from the project group, including for commercial use, modifying the Native components, or using the official logo or character artwork for the release itself. Written authorization may come with conditions, for example following official security updates.
+
+To request authorization, contact the project group through an issue in the official NeroNet GitHub repository (<https://github.com/RinkaSK/NeroNet>); for anything related to security, use private security reporting.
+
+### 4.4 Contributions
+
+By submitting a contribution, you grant the project group the right to use, modify and publish it in any way (including under this license or other terms), and you confirm that you have the right to submit it.
+
+## 5. Native components
+
+The Native components are proprietary software; their source code is not open. The project group grants you a license to install and run the Native components for noncommercial purposes as part of the software. Beyond that:
+
+1. Without written permission from the project group, you may not distribute the Native components separately, modify them, or use them in any software or project other than NeroNet;
+2. You may not decompile, disassemble or otherwise reverse engineer the Native components, except where applicable law expressly permits it and this cannot be excluded by contract;
+3. Redistributing complete, unmodified official release packages (section 4.1, item 5) and including the Native components unmodified in a release that complies with section 4.2 are both permitted.
+
+If you find a security problem, you may report it to the project group privately through the private security reporting (Security Advisories) of the official NeroNet GitHub repository; please do not disclose it publicly.
+
+## 6. Name and marks
+
+This license does not grant you any right to use the NeroNet logo or character artwork.
+
+You may refer to "NeroNet" descriptively to state what your work is for, for example "... for NeroNet (unofficial)", provided it is marked "unofficial". Without written authorization from the project group, you may not:
+
+- use the official logo or character artwork for your own product, release, name, icon, pages or promotion (marks already inside the software that remain unchanged with it are excepted, see section 4.2, item 4);
+- use "NeroNet" as the main name of your own product in a way that makes people believe it is an official product;
+- pretend to be official, or imply a connection with or endorsement by the project group.
+
+Official release packages redistributed unmodified may keep the names and marks they contain.
+
+## 7. Notices
+
+You may not remove, obscure or alter any copyright, attribution, license or other notice in the software, including when redistributing it unmodified.
+
+## 8. Fair use
+
+You may have "fair use" or similar rights in the software under applicable law. This license does not limit those rights.
+
+## 9. Violation and termination
+
+The first time you receive written notice from the project group that you have violated this license, your licenses continue if you come into full compliance with this license within 32 days of receiving the notice and take practical steps to correct past violations. Otherwise, all your licenses under this license end immediately.
+
+If you violate this license again after that, the project group may end your licenses by written notice, without any period to come into compliance.
+
+When your licenses end, you must stop using and delete the software.
+
+## 10. No warranty and limitation of liability
+
+***As far as the law allows, the software comes as is, without any express or implied warranty or condition, and the project group will not be liable to you for any damages arising out of this license or the use or nature of the software, under any kind of legal claim.***
+
+## 11. Governing law
+
+This license is governed by the laws of the mainland of the People's Republic of China, excluding its conflict of laws rules.
+
+## 12. Other
+
+All rights not expressly granted in this license are reserved by the project group. The project group may license the software to others on different terms. Commercial use and any other use this license does not permit require prior written authorization from the project group; see section 4.3 for how to contact it.

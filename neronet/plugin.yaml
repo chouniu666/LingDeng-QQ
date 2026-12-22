@@ -1,0 +1,8 @@
+name: neronet
+kind: platform
+version: 1.6.0
+description: Private text-only OneBot v11 gateway for NeroNet on a dedicated Docker bridge
+author: Local
+requires_env: []
+provides_tools: [qq_lookup, qq_manage]
+provides_hooks: [post_gateway_admission]
