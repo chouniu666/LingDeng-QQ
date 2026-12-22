@@ -6,14 +6,21 @@ function LocalQQDesk({api}) {
         [delegate,grant]=state("禁言"), [who,setWho]=state(""), [provider,setProvider]=state(""),
         [base,setBase]=state(""), [model,setModel]=state(""), [thinking,setThinking]=state("medium"),
         [imageModel,setImageModel]=state(""), [audioModel,setAudioModel]=state(""), [ttsModel,setTtsModel]=state(""),
-        [memoryDays,setMemoryDays]=state(7), [web,setWeb]=state(true), [key,setKey]=state(""), [models,setModels]=state([]);
+        [memoryDays,setMemoryDays]=state(7), [web,setWeb]=state(true), [key,setKey]=state(""), [models,setModels]=state({}),
+        [fetchMsg,setFetchMsg]=state(""), [saveMsg,setSaveMsg]=state(""), [dirty,setDirty]=state(false);
   async function run(op,args={},success="") {
     if (busy) return;
     setBusy(true);setError("");setNotice("");
     try {
       const r=await api.post("/api/system/qqdesk",{op,bot:data?.bot,owner:data?.owner,...args},{acceptErrors:true});
       if(!r.success) throw Error(r.message||"请刷新后重试");
+      if(op==="companion-save"&&!r.companion) throw Error("未取得保存结果，请重新读取。");
       setData(r);
+      if(op==="companion-save"||op==="list"){
+        setDirty(false);setKey("");
+        if(op==="list"){setModels({});setFetchMsg("");setSaveMsg("");}
+        else setSaveMsg("已保存并回读 · "+r.companion.model+" · 下次对话生效");
+      }
       if(r.companion && (op==='list'||op==='companion-save')){setProvider(r.companion.provider||"");setBase(r.companion.base_url||"");setModel(r.companion.model||"");setThinking(r.companion.thinking||"medium");setImageModel(r.companion.image_model||"");setAudioModel(r.companion.audio_model||"");setTtsModel(r.companion.tts_model||"");setMemoryDays(r.companion.memory_days??7);setWeb(r.companion.web!==false);}
       setChecked(r.checked||null);
       if(op==="register") {pick(args.g);setGid("");}
@@ -22,6 +29,7 @@ function LocalQQDesk({api}) {
       setNotice(success);
     } catch (e) {
       setChecked(null);setError(String(e.message||"操作未完成，请刷新。"));
+      if(op==="companion-save"){setSaveMsg("保存失败 · "+(e.message||"请重试"));return;}
       if(op!=="list") {
         try {
           const info=await api.post("/api/system/qqdesk",{op:"list"});
@@ -32,12 +40,40 @@ function LocalQQDesk({api}) {
   }
   N.useEffect(()=>{void run("list");},[]);
   async function loadModels(){
-    if(busy)return;setBusy(true);setError("");
-    try{const r=await api.post("/api/system/qqdesk",{op:"companion-models",bot:data?.bot,owner:data?.owner},{acceptErrors:true});
-      if(!r.success)throw Error(r.message||"无法读取模型列表");setModels((r.models||[]).filter(x=>x.toLowerCase().startsWith("gpt-")));
-      const available=(r.models||[]).filter(x=>x.toLowerCase().startsWith("gpt-"));
-      if(available.length&&!available.includes(model))setModel(available[0]);setNotice("已读取 GPT 模型列表。");
-    }catch(e){setError(String(e.message||"无法读取模型列表。"));}finally{setBusy(false);}
+    if(busy)return;
+    setBusy(true);setError("");setModels({});setFetchMsg("正在读取模型列表…");
+    try{
+      const r=await api.post("/api/system/qqdesk",{op:"companion-models",bot:data.bot,owner:data.owner,base_url:base,key},{acceptErrors:true});
+      if(!r.success||!r.choices)throw Error(r.message||"服务未返回模型列表");
+      const c=r.choices;
+      setModels(c);
+      const found=[["model","对话"],["image_model","图像"],["audio_model","识别"],["tts_model","合成"]]
+        .filter(([k])=>c[k]?.length).map(([k,label])=>label+" "+c[k].length);
+      setFetchMsg("已读取 "+r.models.length+" 个模型 · "+(found.join("  /  ")||"没有匹配项，可手动填写"));
+    }catch(e){setFetchMsg("读取失败 · "+(e.message||"请稍后重试"));}
+    finally{setBusy(false);}
+  }
+  function edit(setter,source=false){
+    return e=>{
+      setter(e.target.value);setDirty(true);setSaveMsg("");
+      if(source){setModels({});setFetchMsg("");}
+    };
+  }
+  function modelField(label,kind,value,setter){
+    const options=models[kind]||[];
+    return h("div",{className:"ld-model"},
+      h("label",null,label,h("input",{"aria-label":label,placeholder:kind==="model"?"请输入 GPT 模型 ID":"留空关闭，可手动输入 ID",
+        value,onChange:edit(setter),disabled:busy,spellCheck:false,autoComplete:"off"})),
+      options.length>0&&h("select",{"aria-label":label+"列表",value:options.includes(value)?value:"",disabled:busy,onChange:edit(setter)},
+        h("option",{value:"",disabled:true},"选择模型（"+options.length+"）"),
+        ...options.map(id=>h("option",{key:id,value:id},id))));
+  }
+  function save(e){
+    e.preventDefault();
+    if(busy)return;
+    setSaveMsg("正在保存并核对…");
+    return run("companion-save",{provider,base_url:base,model,thinking,image_model:imageModel,audio_model:audioModel,
+      tts_model:ttsModel,memory_days:memoryDays===""?null:Number(memoryDays),web,key},"梦幻精灵配置已保存。");
   }
   const row={display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"},
         stack={display:"grid",gap:12,minWidth:0},
@@ -103,7 +139,7 @@ function LocalQQDesk({api}) {
       ):hint("登记后默认停用。可用管理 QQ 私聊发送 #接管 "+g.id+"，再按需开启功能。")
     );
   }
-  return h(y,{title:"QQ 群管理",actions:btn("刷新",()=>run("list"))},
+  return h(y,{title:"QQ 群管理",actions:btn("刷新",()=>{if(!dirty||confirm("放弃未保存的模型修改并重新读取？"))run("list")})},
     h("div",{style:stack,"data-qqdesk":"1"},
       error&&h("strong",{role:"alert",style:{color:"#e06450"}},error),
       h("div",{"aria-live":"polite"},busy?"正在核验…":notice),
@@ -137,22 +173,30 @@ function LocalQQDesk({api}) {
           data.life.primary&&hint("仅在开启自动记忆时，精灵可于北京时间 08:00 至 23:00 之间私聊当前管理 QQ。有值得跟进的事才联系，不设每日次数上限。公告还需要开启联网搜索。")),
         h("div",{style:box},toggle("跨群邀请 · 私聊独立开关",data.invite,()=>run("invite",{value:data.invite?"关":"开"},"邀请开关已更新。")),
         hint("只要求机器人加入两群，无需管理员身份。仅限私聊选人并确认发送加群链接。不会开启任何群的管理功能。")),
-        h("details",{style:box},
-          h("summary",{style:{cursor:"pointer"}},"梦幻精灵 · QQ 专用 AI"),
-          hint("管理 QQ 直接发私聊即可。群中需要 @机器人。与 Hermes 和飞书会话、工具、记忆分开。群内仍需先在上方开启问答。"),
-          hint("思考等级右侧的数字是短期记忆天数，实际保留期取它与全局保留天数的较小值。"),
-          h("input",{style:field,placeholder:"提供商名称",value:provider,onChange:e=>setProvider(e.target.value)}),
-          h("input",{style:field,placeholder:"OpenAI 兼容 API 地址",value:base,onChange:e=>setBase(e.target.value)}),
-          h("input",{style:field,type:"password",autoComplete:"new-password",placeholder:"API key（留空沿用当前密钥）",value:key,onChange:e=>setKey(e.target.value)}),
-          h("input",{style:field,placeholder:"对话模型（只填 GPT 模型）",value:model,onChange:e=>setModel(e.target.value)}),
-          line(btn("读取模型列表",loadModels),h("select",{"aria-label":"思考等级",style:field,value:thinking,onChange:e=>setThinking(e.target.value)},["none","low","medium","high"].map(x=>h("option",{key:x},x))),
-               h("input",{"aria-label":"短期记忆天数",style:{...field,width:90},type:"number",min:0,max:365,value:memoryDays,onChange:e=>setMemoryDays(Number(e.target.value))}),
-               toggle("联网搜索",web,()=>setWeb(!web))),
-          h("input",{style:field,placeholder:"图像模型（留空即不启用画图）",value:imageModel,onChange:e=>setImageModel(e.target.value)}),
-          h("input",{style:field,placeholder:"语音识别模型",value:audioModel,onChange:e=>setAudioModel(e.target.value)}),
-          h("input",{style:field,placeholder:"语音合成模型",value:ttsModel,onChange:e=>setTtsModel(e.target.value)}),
-          h("button",{type:"button",className:"console-button is-primary",disabled:busy,onClick:()=>{run("companion-save",{provider,base_url:base,model,thinking,image_model:imageModel,audio_model:audioModel,tts_model:ttsModel,memory_days:memoryDays,web,key},"梦幻精灵配置已保存。");setKey("");}},"保存梦幻精灵配置"),
-          hint("支持看图、发图、听语音、说语音、图文混合、联网搜索和长期记忆。画图调用 /v1/images/generations，未配置图像模型时不可用。思考等级只传给兼容服务，不改变 Hermes。私聊可用「#精灵 开发 状态」或「#精灵 开发 检查」连接固定工作区，不执行任意命令。")),
+        h("details",{className:"ld-ai",id:"lingdeng-ai"},
+          h("summary",null,"梦幻精灵 · QQ 专用 AI",h("span",null,dirty?"待保存":data.companion?.model||"设置模型")),
+          h("form",{onSubmit:save,autoComplete:"off"},
+            hint("仅用于梦幻精灵。管理 QQ 可以直接私聊，群聊需开启问答并 @机器人。"),
+            h("div",{className:"ld-connect"},
+              h("label",null,"提供商",h("input",{"aria-label":"提供商",placeholder:"OpenAI 兼容",value:provider,disabled:busy,onChange:edit(setProvider)})),
+              h("label",null,"API 地址",h("input",{"aria-label":"API 地址",placeholder:"https://…/v1",value:base,disabled:busy,spellCheck:false,onChange:edit(setBase,true)})),
+              h("label",null,"API 密钥",h("input",{"aria-label":"API 密钥",type:"password",autoComplete:"new-password",placeholder:"原地址留空沿用",value:key,disabled:busy,onChange:edit(setKey,true)}))),
+            line(btn("获取模型列表",loadModels,false,!base.trim()),h("span",{role:fetchMsg.startsWith("读取失败")?"alert":"status"},fetchMsg||"按用途显示可选模型，获取列表不会改变已填内容。")),
+            h("div",{className:"ld-fields"},
+              modelField("对话模型","model",model,setModel),
+              modelField("图像生成与编辑","image_model",imageModel,setImageModel),
+              modelField("语音识别","audio_model",audioModel,setAudioModel),
+              modelField("语音合成","tts_model",ttsModel,setTtsModel)),
+            hint("列表按服务标记和模型名称分类。生图、编辑和语音功能需要服务支持对应接口。"),
+            h("div",{className:"ld-options"},
+              h("label",null,"思考等级",h("select",{"aria-label":"思考等级",disabled:busy,value:thinking,onChange:edit(setThinking)},
+                ...[["none","默认"],["low","低"],["medium","中"],["high","高"]].map(([id,title])=>h("option",{key:id,value:id},title+" · "+id)))),
+              h("label",null,"短期记忆天数",h("input",{"aria-label":"短期记忆天数",disabled:busy,type:"number",min:0,max:365,required:true,value:memoryDays,onChange:edit(setMemoryDays)})),
+              toggle("联网搜索",web,()=>{setWeb(!web);setDirty(true);setSaveMsg("");})),
+            hint("记忆天数受全局保留期限限制。思考等级只对兼容的对话模型生效。"),
+            h("div",{className:"ld-save"},
+              h("button",{type:"submit",className:"console-button is-primary",disabled:busy},"保存梦幻精灵配置"),
+              h("span",{role:saveMsg.startsWith("保存失败")?"alert":"status"},saveMsg||(dirty?"修改尚未保存":""))))),
         hint("管理 QQ 直接私聊精灵，发送 #群管 查看命令。用 /hermes 加问题单独找 Hermes。已绑定的 Hermes 私聊可发送 /qq 管理 群管。下方为原有的 NeroNet 动作档案。")
       )));
 }

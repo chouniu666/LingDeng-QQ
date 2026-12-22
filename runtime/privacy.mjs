@@ -2,6 +2,18 @@ import fs from "node:fs";
 import path from "node:path";
 import {createHash,randomUUID} from "node:crypto";
 
+// Only downgrade an otherwise usable group push. Keep a separate rate-limit
+// key so a damaged message cannot be suppressed by an earlier diagnostic.
+export function partialGroup(ev) {
+  return ev.kind==="group" && ev.droppedFields===1 && ev.unsupported?.length===0 &&
+    ev.segments?.some(s=>s.type==="text" && s.data?.text?.trim())===true;
+}
+export function informational(e) {
+  if(e.error || e.upperNoticeDecodeFailed || e.upperUnsupportedElements) return false;
+  return (e.upperNoticeIgnored==="732/16" || e.upperNoticeIgnored==="528/38") ||
+    (e.upperPushFieldsIgnored===1 && e.kind==="group" && e.hasText===true);
+}
+
 function digest(s) {
   return createHash("sha256").update(s).digest("hex");
 }

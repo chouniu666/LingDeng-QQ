@@ -3,7 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {DatabaseSync} from "node:sqlite";
-import {Privacy,fingerprints,attachments} from "./runtime/privacy.mjs";
+import {Privacy,fingerprints,attachments,informational,partialGroup} from "./runtime/privacy.mjs";
+for(const id of ["732/16","528/38"]) assert(informational({upperNoticeIgnored:id,suppressedSinceLast:2}));
+assert(!informational({upperNoticeIgnored:"732/17"}));
+assert(!informational({upperNoticeIgnored:"732/16",error:"decode failed"}));
+const partial={kind:"group",droppedFields:1,unsupported:[],segments:[{type:"text",data:{text:"ok"}}]};
+assert(informational({upperPushFieldsIgnored:1,kind:"group",hasText:partialGroup(partial)}));
+for(const changes of [{kind:"private"},{unsupported:["voice"]},{droppedFields:2},{segments:[]}])
+  assert(!partialGroup({...partial,...changes}));
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"qq-policy-"));
 const now=Math.floor(Date.now()/1000);
 const write=(scope,days=7)=>fs.writeFileSync(root+"/policy-100001.json",JSON.stringify({owner:"100002",bot:"100001",days,groups:{"200001":{scope,epoch:"v",since:now}}}));

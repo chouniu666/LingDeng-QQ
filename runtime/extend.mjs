@@ -43,8 +43,10 @@ replace("sink.deliver(cache.get(format2));",`const outgoing=cache.get(format2);
                     sink.deliver(outgoing);`);
 replace("const unsupported = [...policy.actions].filter((name) => !Object.hasOwn(actions, name)).sort();",
         "const unsupported = [...policy.actions].filter((name) => name!==DISMISS_GROUP && !Object.hasOwn(actions, name)).sort();");
+replace('core2.log.limited("upperPushFieldsIgnored", { upperPushFieldsIgnored: ev.droppedFields, kind: ev.kind });',
+        'const hasText=localPartial(ev); core2.log.limited(hasText?"upperGroupExtra":"upperPushFieldsIgnored", { upperPushFieldsIgnored: ev.droppedFields, kind: ev.kind, hasText });');
 replace("const level = CLIENT_NOTICE.test(key) ||",
-        'const level = ((key==="oneBotReverseConnected" && e.afterFailures>0) || (key==="stopped" && e.stopped===true && e.cleanupFailed===false)) ? "info" : CLIENT_NOTICE.test(key) ||');
+        'const level = (localInfo(e) || (key==="oneBotReverseConnected" && e.afterFailures>0) || (key==="stopped" && e.stopped===true && e.cleanupFailed===false)) ? "info" : CLIENT_NOTICE.test(key) ||');
 replace("const events = await core2.groupHistory(gid2, historyPage(p2));",`if (p2.daily===true) return await core2.localPrivacy.history(core2,gid2,historyPage(p2));
             const events = await core2.groupHistory(gid2, historyPage(p2));`);
 replace("        delete_msg: async (p2) => {",`        qqdesk_recall_ad: async (p2) => wrap(async () => {
@@ -61,5 +63,5 @@ replace("const found = this.sql.byKey.get(key);",`if (this.localPrivacy) {
                 const found = this.sql.byKey.get(key);`);
 replace("const { file, keep, self: self2 } = mediaKey(this.findMedia(m.file) ?? void 0,",`if(this.localPrivacy) return m.file;
                 const { file, keep, self: self2 } = mediaKey(this.findMedia(m.file) ?? void 0,`);
-s+='\nimport {Privacy as LocalPrivacy,textOnly as localText} from "./local-privacy.mjs";\n';
+s+='\nimport {Privacy as LocalPrivacy,textOnly as localText,informational as localInfo,partialGroup as localPartial} from "./local-privacy.mjs";\n';
 fs.writeFileSync(file,s);

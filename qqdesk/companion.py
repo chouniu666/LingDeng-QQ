@@ -14,6 +14,7 @@ import sqlite3
 import threading
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -147,18 +148,44 @@ class Companion:
             self.life.maintain(now,days)
             self.db.execute("DELETE FROM turns WHERE created<? OR ?=0",(now-days*86400,days))
 
-    def _api(self):
-        cfg = json.loads(Path("/config/model.json").read_text())
-        with self.lock:
-            saved = dict(self.db.execute("SELECT k,v FROM settings"))
-        cfg = {**cfg, **saved}
-        base = str(cfg.get("base_url", "http://192.0.2.10:3000/v1")).rstrip("/")
-        if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*)?", base):
-            raise Unavailable()
+    @staticmethod
+    def _endpoint(url):
+        require(isinstance(url,str), "请填写 API 地址。")
+        base = url.strip().rstrip("/")
+        require(len(base)<=240 and re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*)?", base),
+                "请填写完整的 API 地址，不含密钥、参数或片段。")
         parsed = urllib.parse.urlsplit(base)
+        try:
+            port = parsed.port
+        except ValueError:
+            raise Refused("API 端口无效。") from None
+        require(port != 0, "API 端口无效。")
         if parsed.scheme != "https" and parsed.hostname not in ("192.0.2.10", "localhost", "127.0.0.1") and not (parsed.hostname and re.fullmatch(r"(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)[0-9.]+", parsed.hostname)):
-            raise Unavailable()
-        if not isinstance(cfg.get("key"), str) or not cfg["key"] or not isinstance(cfg.get("model"), str) or not cfg["model"]:
+            raise Refused("公网模型服务请使用 HTTPS。")
+        return base if parsed.path else base + "/v1"
+
+    def _config(self):
+        with self.lock:
+            cfg = json.loads(Path("/config/model.json").read_text())
+            cfg.update(self.db.execute("SELECT k,v FROM settings"))
+        cfg.setdefault("base_url", "http://192.0.2.10:3000/v1")
+        return cfg
+
+    def _connection(self, req, cfg):
+        base = self._endpoint(req.get("base_url",cfg["base_url"]))
+        key = req.get("key","")
+        if key:
+            require(isinstance(key,str) and re.fullmatch(r"[!-~]{8,512}",key), "请核对 API 密钥长度和空格。")
+        else:
+            require(base == self._endpoint(cfg["base_url"]), "更换 API 地址时请填写该服务的密钥。")
+            key = cfg.get("key")
+            require(isinstance(key,str) and key, "请填写 API 密钥。")
+        return base,key
+
+    def _api(self):
+        cfg = self._config()
+        base = self._endpoint(cfg["base_url"])
+        if not cfg.get("key") or not cfg.get("model"):
             raise Unavailable()
         return cfg, base
 
@@ -207,25 +234,61 @@ class Companion:
         return [{"type":"image_url", "image_url":{"url":"data:" + mime + ";base64," + base64.b64encode(raw).decode()}}]
 
     def settings(self):
-        cfg, _ = self._api()
+        cfg = self._config()
         return {"provider":cfg.get("provider", "局域网 OpenAI 兼容"), "base_url":cfg.get("base_url", "http://192.0.2.10:3000/v1"),
                 "model":cfg.get("model", ""), "thinking":cfg.get("thinking", "medium"),
                 "image_model":cfg.get("image_model", ""), "audio_model":cfg.get("audio_model", ""), "tts_model":cfg.get("tts_model", ""),
                 "web":str(cfg.get("web", "1")).lower() not in ("0","false","off"),
                 "memory_days":int(cfg.get("companion_memory_days", "7"))}
 
-    def models(self):
-        cfg, base = self._api()
-        req = urllib.request.Request(base + "/models", headers={"Authorization":"Bearer "+cfg["key"]})
-        with urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect()).open(req, timeout=20) as r:
-            data = json.loads(r.read(500000))
-        ids = [str(x.get("id")) for x in data.get("data", []) if isinstance(x,dict) and isinstance(x.get("id"),str)]
-        return {"models":ids[:300],"companion":self.settings()}
+    @staticmethod
+    def _category(row):
+        name = row["id"].lower().split("/")[-1]
+        types = row.get("supported_endpoint_types") or []
+        caps = " ".join(str(t).lower() for t in types if isinstance(t,str)) if isinstance(types,list) else ""
+        # Prefer task-specific endpoints. General audio chat is not TTS or ASR.
+        if re.search(r"(?:^|[-_. ])(?:whisper|stt|asr|transcrib\w*|transcription|speech-to-text)(?:$|[-_. ])",name) or "transcription" in caps:
+            return "audio_model"
+        if re.search(r"(?:^|[-_. ])(?:tts|text-to-speech|cosyvoice\w*|kokoro|speech)(?:$|[-_. ])",name) or "audio/speech" in caps:
+            return "tts_model"
+        if re.search(r"(?:^|[-_. ])(?:image|images|dall-e|seedream|imagen|flux|stable-diffusion|nano-banana)(?:$|[-_. ])",name) or re.search(r"images?/generations|openai-image|image-generation",caps):
+            return "image_model"
+        if name.startswith("gpt-") and not re.search(r"audio|realtime|embedding|moderation|video",name):
+            return "model"
+
+    def models(self, draft=None):
+        base,key = self._connection(draft or {},self._config())
+        req = urllib.request.Request(base+"/models", headers={"Authorization":"Bearer "+key})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect()).open(req, timeout=12) as resp:
+                raw = resp.read(2_000_001)
+            require(len(raw)<=2_000_000,"模型列表过大，请缩小服务端返回范围。")
+            obj = json.loads(raw)
+        except urllib.error.HTTPError as e:
+            if e.code in (401,403):
+                raise Refused("服务拒绝访问，请检查密钥和模型权限。") from None
+            raise Refused(f"读取模型失败（HTTP {e.code}），请核对 API 地址。") from None
+        except (TimeoutError,urllib.error.URLError,OSError):
+            raise Refused("无法连接模型服务或读取超时，请检查地址后重试。") from None
+        except ValueError:
+            raise Refused("服务没有返回 JSON 模型列表，请检查 API 地址。") from None
+        require(isinstance(obj,dict) and isinstance(obj.get("data"),list),"服务未返回兼容的模型列表。可手动输入模型 ID。")
+        choices = {k:[] for k in ("model","image_model","audio_model","tts_model")}
+        ids = set()
+        for row in obj["data"]:
+            name = row.get("id") if isinstance(row,dict) else None
+            if not isinstance(name,str) or not re.fullmatch(r"\S{1,160}",name) or name in ids:
+                continue
+            ids.add(name)
+            kind = self._category(row)
+            if kind:
+                choices[kind].append(name)
+        return {"models":sorted(ids),"choices":{k:sorted(v) for k,v in choices.items()}}
 
     def image_edit(self, prompt, image):
         cfg, base = self._api()
-        if not cfg.get("image_model", "").startswith("gpt-"):
-            raise Refused("请先在梦幻精灵设置中填写 GPT 图像模型。")
+        if not cfg.get("image_model"):
+            raise Refused("请先在梦幻精灵设置中填写图像模型。")
         data_url=image.get("image_url",{}).get("url","")
         m=re.fullmatch(r"data:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)",data_url)
         if not m:
@@ -247,28 +310,30 @@ class Companion:
         raise Unavailable()
 
     def configure(self, req):
-        base = str(req.get("base_url", "")).strip().rstrip("/")
-        model = str(req.get("model", "")).strip()
-        thinking = req.get("thinking", "medium")
-        require(len(base) <= 240 and len(model) <= 160 and model.lower().startswith("gpt-") and
-                thinking in ("none", "low", "medium", "high"),
-                "请检查 API 地址、模型名称和思考等级。")
-        key = req.get("key")
-        require(key in (None, "") or isinstance(key, str) and 8 <= len(key) <= 512, "API 密钥长度不正确。")
-        vals = {"provider":clean(req.get("provider", "OpenAI 兼容"), 40), "base_url":base, "model":model, "thinking":thinking,
-                "image_model":clean(req.get("image_model", ""), 160), "audio_model":clean(req.get("audio_model", ""), 160),
-                "tts_model":clean(req.get("tts_model", ""), 160), "web":"1" if req.get("web") else "0",
-                "companion_memory_days":str(req.get("memory_days", 7))}
-        require(type(req.get("memory_days", 7)) is int and 0 <= req.get("memory_days", 7) <= 365,
-                "短期对话记录保留 0 到 365 天。")
+        thinking = req.get("thinking","medium")
+        days = req.get("memory_days",7)
+        require(thinking in ("none","low","medium","high"), "思考等级无效。")
+        require(type(days) is int and 0<=days<=365, "短期对话记录保留 0 到 365 天。")
+        provider = req.get("provider","OpenAI 兼容")
+        require(isinstance(provider,str) and len(provider.strip())<=80,"提供商名称最多 80 字。")
+        vals = dict(provider=provider.strip() or "OpenAI 兼容",thinking=thinking,
+                    companion_memory_days=str(days),web="1" if req.get("web") else "0")
+        for name in ("model","image_model","audio_model","tts_model"):
+            value = req.get(name,"")
+            require(isinstance(value,str) and re.fullmatch(r"\S{0,160}",value.strip()),"模型 ID 不能含空格或超过 160 个字符。")
+            vals[name] = value.strip()
+        require(self._category({"id":vals["model"]})=="model", "对话模型请使用 gpt- 开头的 GPT 对话模型。")
         with self.lock, self.db:
-            for k, v in vals.items():
-                self.db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, str(v)))
-            if isinstance(key, str) and key:
-                self.db.execute("INSERT OR REPLACE INTO settings VALUES('key',?)", (key,))
+            vals["base_url"],key = self._connection(req,self._config())
+            if req.get("key"):
+                vals["key"] = key
+            self.db.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)",vals.items())
+            saved = self.settings()
+            require(all(saved[k]==vals[k] for k in ("provider","model","image_model","tts_model","audio_model","base_url","thinking"))
+                    and saved["web"]==(vals["web"]=="1") and saved["memory_days"]==days,"配置回读不一致，已取消本次保存。")
         self.life.version += 1
         self.cleanup()
-        return self.settings()
+        return saved
 
     def complete(self, scope, text, media=None, search=False):
         cfg, _ = self._api()
@@ -376,8 +441,8 @@ class Companion:
 
     def image(self, prompt, edit=None):
         cfg, _ = self._api()
-        if not cfg.get("image_model", "").startswith("gpt-"):
-            raise Refused("请先在梦幻精灵设置中填写 GPT 图像模型。")
+        if not cfg.get("image_model"):
+            raise Refused("请先在梦幻精灵设置中填写图像模型。")
         body = {"model": cfg["image_model"], "prompt": clean(prompt, 500), "n": 1, "size": cfg.get("image_size", "1024x1024")}
         if edit:
             return self.image_edit(prompt,edit)
@@ -397,7 +462,8 @@ class Companion:
         chunks = []
         def field(name, value):
             chunks.extend([f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode()])
-        field("model", cfg.get("audio_model", "whisper-1"))
+        require(cfg.get("audio_model"),"请先设置语音识别模型。")
+        field("model", cfg["audio_model"])
         chunks.extend([f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: {mime}\r\n\r\n".encode(), data, b"\r\n", f"--{boundary}--\r\n".encode()])
         req = urllib.request.Request(base + "/audio/transcriptions", data=b"".join(chunks), headers={"Authorization":"Bearer "+cfg["key"],"Content-Type":"multipart/form-data; boundary="+boundary})
         with urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect()).open(req, timeout=90) as r:
@@ -419,7 +485,8 @@ class Companion:
 
     def speech(self, text):
         cfg, base = self._api()
-        req = urllib.request.Request(base + "/audio/speech", data=json.dumps({"model":cfg.get("tts_model", "gpt-4o-mini-tts"), "voice":cfg.get("tts_voice", "alloy"), "input":text[:1500], "response_format":"wav"}).encode(),
+        require(cfg.get("tts_model"),"请先设置语音合成模型。")
+        req = urllib.request.Request(base + "/audio/speech", data=json.dumps({"model":cfg["tts_model"], "voice":cfg.get("tts_voice", "alloy"), "input":text[:1500], "response_format":"wav"}).encode(),
                                      headers={"Authorization":"Bearer "+cfg["key"],"Content-Type":"application/json"})
         with urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect()).open(req, timeout=90) as r:
             raw = r.read(8_000_001)

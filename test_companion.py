@@ -1,4 +1,7 @@
 import sqlite3
+import json
+from unittest.mock import patch, MagicMock
+from qqdesk.core import Refused
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,19 +47,55 @@ class CompanionTests(unittest.TestCase):
         private["message"] = [{"type": "text", "data": {"text": "#群管"}}]
         self.assertEqual(incoming(desk, private)[0], "message")
 
-    def test_configure_rejects_non_gpt_and_limits_memory(self):
-        with tempfile.TemporaryDirectory() as td:
-            c = Companion(None, ":memory:")
-            c._api = lambda: ({"key": "test-key", "model": "gpt-4o-mini",
-                               "base_url": "http://192.0.2.10:3000/v1"}, "http://192.0.2.10:3000/v1")
-            with self.assertRaises(Exception):
-                c.configure({"base_url": "http://192.0.2.10:3000/v1", "model": "deepseek-chat",
-                             "thinking": "low", "memory_days": 7})
-            result = c.configure({"base_url": "http://192.0.2.10:3000/v1", "model": "gpt-4o-mini",
-                                  "thinking": "low", "memory_days": 7, "web": True})
-            self.assertEqual(result["model"], "gpt-4o-mini")
-            self.assertEqual(result["memory_days"], 7)
-            c.db.close()
+    def test_persistence_and_request(self):
+        defaults=json.dumps(dict(key="initial-key",model="gpt-initial",base_url="https://example.org/v1"))
+        with tempfile.TemporaryDirectory() as td,patch.object(Path,"read_text",return_value=defaults):
+            path=str(Path(td)/"settings.db")
+            c=Companion(None,path)
+            req=dict(base_url="https://example.org/",model="gpt-manual",thinking="low",memory_days=3,
+                     web=True,image_model="image-v1",audio_model="speech/stt",tts_model="custom-tts")
+            for edit in [dict(model="deepseek-chat"),dict(model="gpt-image-2"),dict(memory_days=366),
+                         dict(base_url="https://example.org/?key=bad"),dict(base_url="https://other.example.org")]:
+                with self.assertRaises(Refused):
+                    c.configure({**req,**edit})
+                self.assertEqual(c.settings()["model"],"gpt-initial")
+            result=c.configure(req)
+            self.assertNotIn("key",result)
+            c.close()
+            c=Companion(None,path)
+            self.assertEqual(result,c.settings())
+            self.assertEqual(c.settings(),{**req,"provider":"OpenAI 兼容","base_url":"https://example.org/v1"})
+            with patch.object(c,"_request",return_value={"choices":[{"message":{"content":"收到"}}]}) as post:
+                c.complete("private:100002","hello")
+                self.assertEqual(post.call_args.args[1]["model"],"gpt-manual")
+                self.assertEqual(post.call_args.args[1]["reasoning_effort"],"low")
+                post.return_value={"data":[{"b64_json":"aA=="}]}
+                c.image("sample")
+                self.assertEqual(post.call_args.args[1]["model"],"image-v1")
+            c.close()
+
+    def test_models_preview_and_failure(self):
+        c=Companion(None,":memory:")
+        self.addCleanup(c.close)
+        default=dict(base_url="https://original.example/v1",key="initial-key",model="gpt-original")
+        with patch.object(Path,"read_text",return_value=json.dumps(default)),patch("urllib.request.build_opener") as client:
+            ids=["gpt-test","gpt-image-2","gpt-test","whisper-1","gpt-4o-transcribe","gpt-mini-tts","test-voice","gpt-realtime","seedream-5"]
+            resp=client.return_value.open.return_value.__enter__.return_value
+            resp.read.return_value=json.dumps(dict(data=[dict(id=x) for x in ids])).encode()
+            with self.assertRaises(Refused):
+                c.models({"base_url":"https://other.example"})
+            client.assert_not_called()
+            reply=c.models({"base_url":"https://other.example","key":"new-test-key"})
+            req=client.return_value.open.call_args.args[0]
+            self.assertEqual(req.full_url,"https://other.example/v1/models")
+            self.assertEqual(req.get_header("Authorization"),"Bearer new-test-key")
+            self.assertEqual(reply["choices"],dict(model=["gpt-test"],image_model=["gpt-image-2","seedream-5"],
+                 audio_model=["gpt-4o-transcribe","whisper-1"],tts_model=["gpt-mini-tts"]))
+            self.assertNotIn("new-test-key",str(reply))
+            resp.read.return_value=b"{}"
+            with self.assertRaises(Refused):
+                c.models()
+            self.assertEqual(c._api()[0],default)
 
     def test_soul_mood_memory_and_compact_decoration(self):
         with tempfile.TemporaryDirectory() as td:

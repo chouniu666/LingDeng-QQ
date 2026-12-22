@@ -16,9 +16,21 @@ const context=vm.createContext({N,y:"section",confirm:()=>true});
 vm.runInContext(fs.readFileSync("panel/card.js","utf8"),context);
 const calls=[];
 const record={success:true,life:{auto:true,news:false,initiative:false,primary:true,days:7},online:true,bot:"100001",owner:"100002",groups:[],flags:["娱乐","问答"],delegate:["禁言"]};
+record.companion={provider:"demo",base_url:"https://example.org/v1",model:"gpt-existing",thinking:"medium",memory_days:7};
+let failSave=true;
 const api={post:async(path,body)=>{
   assert.equal(path,"/api/system/qqdesk");
   calls.push(body.op);
+  if(body.op==="companion-models"){
+    assert.equal(body.base_url,"https://test.example/v1");
+    assert.equal(body.key,"example-key");
+    return {success:true,models:["gpt-new","gpt-image"],choices:{model:["gpt-new"],image_model:["gpt-image"],audio_model:[],tts_model:[]}};
+  }
+  if(body.op==="companion-save"){
+    if(failSave)return {success:false,message:"未通过校验"};
+    const {key,owner,bot,op,...saved}=body;
+    record.companion=saved;
+  }
   const r={...record};
   if(body.op==="check") r.checked={name:"示例群",id:"100003",role:"管理员",count:3};
   if(body.op==="register"){
@@ -61,5 +73,24 @@ async function click(label){
   assert.deepEqual(calls.slice(-2),["daily","moderation"]);
   await click("主动私聊管理 QQ");
   assert.equal(calls.at(-1),"life");
-  console.log("Settings card: verify, register, activate and select feature OK");
+  function fill(label,value){field(label).props.onChange({target:{value}});render();}
+  function field(label){return find(component,n=>n.props["aria-label"]===label);}
+  fill("API 地址","https://test.example/v1");
+  fill("API 密钥","example-key");
+  fill("对话模型","gpt-manual");
+  await click("获取模型列表");
+  assert.equal(field("对话模型").props.value,"gpt-manual");
+  assert(field("对话模型列表") && field("图像生成与编辑列表"));
+  assert(!field("语音识别列表")&&!field("语音合成列表"));
+  fill("图像生成与编辑列表","gpt-image");
+  const save=async()=>{await find(component,n=>n.tag==="form"&&n.props.autoComplete==="off").props.onSubmit({preventDefault(){}});render();};
+  await save();
+  assert.equal(field("API 密钥").props.value,"example-key");
+  assert.equal(field("对话模型").props.value,"gpt-manual");
+  failSave=false;await save();
+  assert.equal(field("API 密钥").props.value,"");
+  await component.props.actions.props.onClick();render();
+  assert.equal(field("对话模型").props.value,"gpt-manual");
+  assert.equal(field("图像生成与编辑").props.value,"gpt-image");
+  console.log("Settings card: group actions, editable dropdowns, error retry, save and refresh OK");
 })().catch(err=>{console.error(err);process.exitCode=1;});

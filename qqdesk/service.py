@@ -194,7 +194,7 @@ class Service:
                     if op in ("life","companion-save","companion-models") and req.get("owner")!=self.desk.owner:
                         raise Refused("管理 QQ 已变更，请刷新。")
                     if op=="companion-models":
-                        result=await asyncio.to_thread(self.companion.models)
+                        result=await asyncio.to_thread(self.companion.models,req)
                     else:
                         async with self.lock:
                             if op in ("life","companion-save"):
@@ -205,8 +205,10 @@ class Service:
                                         raise Refused("仅主号支持主动联系。")
                                     self.companion.life.set(req.get("feature"),req.get("value"))
                                 else:
-                                    self.companion.configure(req)
+                                    saved=self.companion.configure(req)
                                 result=self.desk.overview()
+                                if op=='companion-save':
+                                    result['companion']=saved
                             else:
                                 result=await self.desk.console(req)
                             if op in ("retention","owner"):
@@ -214,8 +216,9 @@ class Service:
                                 self.companion.life.limit=self.desk.days()
                                 self.companion.cleanup()
                             result["life"]=dict(self.companion.life.options(),primary=not self.secondary)
-                            with contextlib.suppress(OSError,ValueError,Unavailable):
-                                result["companion"]=self.companion.settings()
+                            if op!="companion-save":
+                                with contextlib.suppress(OSError,ValueError,Unavailable):
+                                    result["companion"]=self.companion.settings()
             else:
                 if peer != "172.23.0.1":
                     return
