@@ -16,6 +16,7 @@
 | [SearXNG](https://github.com/searxng/searxng) | 用户发起联网搜索时优先请求局域网搜索服务，没有结果时可使用 DuckDuckGo。查询词会交给搜索服务 | AGPL-3.0，单独部署 |
 | [Python](https://www.python.org/)、[SQLite](https://sqlite.org/)、[nginx](https://nginx.org/) | 容器中的运行时、按账号隔离的本地存储和同源反代 | 分别遵循 PSF、SQLite 公有领域声明及 nginx 两条款 BSD 许可 |
 | 兼容模型服务、[游戏公告](https://xyq.163.com/news/update/) | 模型按配置独立调用。可选公告检查只请求公开列表和官网正文，关键词在本地匹配。仓库不包含游戏资料库 | 适用相应服务的使用条款 |
+| [Pillow](https://github.com/python-pillow/Pillow) 与 [Noto CJK](https://github.com/notofonts/noto-cjk) | 群聊日报在内存中绘制文字、热度图与榜单。三套夜景为本项目原创。字体从同一基础镜像中复制 | Pillow 依其随包许可，字体按 SIL OFL 1.1，镜像保留字体版权与许可文件 /app/fonts/copyright |
 | 外部 DeepSeek Harness | 提供固定工作目录和状态、检查入口。未安装时报告不可用 | 不随项目提供，也不开放任意远程命令 |
 
 ## 设计参考

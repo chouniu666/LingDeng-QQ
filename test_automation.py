@@ -257,7 +257,8 @@ class TestAutomation(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.actions("set_group_kick"))
         self.assertFalse(self.d.enabled(G))
 
-    async def test_digest(self):
+    @patch("qqdesk.automation.render",side_effect=OSError("layout failed"))
+    async def test_digest(self,_render):
         await self.panel("daily",value="开")
         end=int(midnight(self.t).timestamp())+86400
         def row(seq,t,uid=U,txt="测试"):
@@ -289,3 +290,71 @@ class TestAutomation(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.d.enabled(G))
         self.assertFalse(self.d.policy(G)["since"])
         self.assertEqual(self.d.policy(G)["scope"],"off")
+
+    async def test_single_image_success_and_no_duplicate(self):
+        await self.panel("daily",value="开")
+        end=int(midnight(self.t).timestamp())+86400
+        self.pages={0:dict(cursor=1,messages=[dict(message_seq=1,group_id=G,self_id=BOT,
+                    user_id=U,time=end-5,text="今天终于跑起来了")])}
+        self.model.return_value='{"topics":[{"title":"进度","body":"能玩了"}]}'
+        with patch("qqdesk.automation.render",return_value="base64://AAAA"):
+            await self.a.daily(G,end)
+            await self.a.daily(G,end+900)
+        self.model.assert_called_once()
+        posts=self.actions("send_group_msg")
+        self.assertEqual(len(posts),1)
+        self.assertEqual([p["type"] for p in posts[0]["message"]],["text","image"])
+        self.assertIn("长图",self.d.policy(G)["delivery"])
+
+    async def test_poster_and_rejection(self):
+        from qqdesk.core import Rejected
+        await self.panel("daily",value="开")
+        end=int(midnight(self.t).timestamp())+86400
+        self.pages={0:dict(cursor=1,messages=[dict(message_seq=1,group_id=G,self_id=BOT,
+                    user_id=U,time=end-5,text="今天终于跑起来了")])}
+        self.model.return_value='{"topics":[{"title":"**进度**","body":"跑起来了"}],"quote":1}'
+        async def call(action,**kwargs):
+            if action=="send_group_msg" and len(kwargs["message"])>1:
+                raise Rejected()
+            return await self.call(action,**kwargs)
+        self.api.side_effect=call
+        with patch("qqdesk.automation.render",return_value="base64://AAAA") as make:
+            await self.a.daily(G,end)
+            await self.a.daily(G,end+900)
+        self.model.assert_called_once()
+        self.assertEqual(make.call_args.args[0].digest.quote,"今天终于跑起来了")
+        image,plain=self.actions("send_group_msg")
+        self.assertEqual(image["message"][1]["type"],"image")
+        self.assertIn("\n",image["message"][0]["data"]["text"])
+        self.assertEqual(plain["group_id"],int(G))
+        self.assertIn("进度",plain["message"][0]["data"]["text"])
+        self.assertNotIn("**",plain["message"][0]["data"]["text"])
+        self.assertIn("文字",self.d.policy(G)["delivery"])
+
+    async def test_no_second_image_after_unknown_receipt(self):
+        await self.panel("daily",value="开")
+        end=int(midnight(self.t).timestamp())+86400
+        self.pages={0:dict(cursor=1,messages=[dict(message_seq=1,group_id=G,self_id=BOT,
+                    user_id=U,time=end-8,text="")])}
+        self.lost=True
+        with patch("qqdesk.automation.render",return_value="base64://AAAA"):
+            await self.a.daily(G,end)
+            await self.a.daily(G,end+1000)
+        self.model.assert_not_called()
+        self.assertEqual(len(self.actions("send_group_msg")),1)
+        self.assertIn("待核对",self.d.policy(G)["delivery"])
+
+    def test_stats_and_verified_quote(self):
+        from qqdesk.daily import Activity,summary,redact
+        a=Activity()
+        for uid,t in [(U,7200),(U,3600),(U,1800),(OWNER,0)]:
+            a.add(uid,t)
+        self.assertEqual(a.hours[:3],[2,1,1])
+        self.assertIn(("破冰王",U,3),list(a.awards()))
+        self.assertIn(("夜猫子",U,3),list(a.awards()))
+        for text in ("微信号不要乱发","联系我 12345678","https://example.org/foo","密码不要发给陌生人"):
+            self.model.return_value='{"topics":[{"title":"安全","body":"注意"}],"quote":1}'
+            self.assertFalse(summary([redact(text)],self.model).quote)
+        self.model.return_value='{"topics":[{"title":"安全","body":"注意"}],"quote":"伪造的群友原话"}'
+        self.assertFalse(summary(["一条普通消息"],self.model).quote)
+        self.assertTrue(summary(["文"*220]*120,self.model).sampled)

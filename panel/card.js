@@ -117,10 +117,10 @@ function LocalQQDesk({api}) {
         hint("所有人在群里都要先用 QQ 的 @ 选中机器人，再输入菜单、签到、管理命令或问题。管理 QQ 也一样。"),
         h("div",{style:box},
           line(h("strong",null,"群聊日报"),toggle("零点发到本群",!!policy.since,()=>{
-            if(policy.since||confirm("每天零点读取 "+g.id+" 前一天可见聊天，文字交给模型服务总结，并将摘要和发言榜发回本群？"))
+            if(policy.since||confirm("每天零点读取 "+g.id+" 前一天可见聊天，文字交给模型服务总结，将摘要、匿名短句、活跃时段和发言榜发回本群？"))
               choose("daily",{value:policy.since?"关":"开"});
           })),
-          hint("北京时间 00:00 读取上一日的可见记录。发言最多的 10 人上榜，图片和语音只计条数。无发言时跳过。"),
+          hint("北京时间 00:00 发送《灵灯夜话》。本地排版，文字总结含话题、匿名金句与随笔。活跃时段和发言榜按可见记录统计，图片和语音只计条数。无发言时跳过。"),
           policy.delivery&&hint(policy.delivery)),
         h("div",{style:box},
           line(h("strong",null,"广告检查"),h("select",{"aria-label":"广告检查范围",style:field,value:policy.scope,disabled:busy,
