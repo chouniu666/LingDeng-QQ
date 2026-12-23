@@ -7,6 +7,7 @@ function LocalQQDesk({api}) {
         [base,setBase]=state(""), [model,setModel]=state(""), [thinking,setThinking]=state("medium"),
         [imageModel,setImageModel]=state(""), [audioModel,setAudioModel]=state(""), [ttsModel,setTtsModel]=state(""),
         [memoryDays,setMemoryDays]=state(7), [web,setWeb]=state(true), [key,setKey]=state(""), [models,setModels]=state({}),
+        [soul,setSoul]=state(""),
         [fetchMsg,setFetchMsg]=state(""), [saveMsg,setSaveMsg]=state(""), [dirty,setDirty]=state(false);
   async function run(op,args={},success="") {
     if (busy) return;
@@ -14,7 +15,7 @@ function LocalQQDesk({api}) {
     try {
       const r=await api.post("/api/system/qqdesk",{op,bot:data?.bot,owner:data?.owner,...args},{acceptErrors:true});
       if(!r.success) throw Error(r.message||"请刷新后重试");
-      if(op==="companion-save"&&!r.companion) throw Error("未取得保存结果，请重新读取。");
+      if(["companion-save","soul-save","soul-reset","soul-restore"].includes(op)&&!r.companion) throw Error("未取得保存结果，请重新读取。");
       setData(r);
       if(op==="companion-save"||op==="list"){
         setDirty(false);setKey("");
@@ -22,6 +23,7 @@ function LocalQQDesk({api}) {
         else setSaveMsg("已保存并回读 · "+r.companion.model+" · 下次对话生效");
       }
       if(r.companion && (op==='list'||op==='companion-save')){setProvider(r.companion.provider||"");setBase(r.companion.base_url||"");setModel(r.companion.model||"");setThinking(r.companion.thinking||"medium");setImageModel(r.companion.image_model||"");setAudioModel(r.companion.audio_model||"");setTtsModel(r.companion.tts_model||"");setMemoryDays(r.companion.memory_days??7);setWeb(r.companion.web!==false);}
+      if(r.companion && ["list","soul-save","soul-reset","soul-restore"].includes(op)) setSoul(r.companion.soul||"");
       setChecked(r.checked||null);
       if(op==="register") {pick(args.g);setGid("");}
       if(op==="owner") {setFirst("");setSecond("");}
@@ -204,6 +206,17 @@ function LocalQQDesk({api}) {
             h("div",{className:"ld-save"},
               h("button",{type:"submit",className:"console-button is-primary",disabled:busy},"保存梦幻精灵配置"),
               h("span",{role:saveMsg.startsWith("保存失败")?"alert":"status"},saveMsg||(dirty?"修改尚未保存":""))))),
+        h("details",{className:"ld-soul",open:false},
+          h("summary",null,"梦幻精灵 · SOUL 人格与学习",h("span",null,(data.companion?.soul_revisions||[]).length+" 个历史版本")),
+          hint("灵魂只属于当前主 QQ，和 Hermes / 飞书隔离。管理 QQ 私聊可发送「学习 内容」或「联网学习 公开主题」。精灵会自行判断接受或拒绝，接受后会写入这里。建议先核对历史与来源，再手动编辑。"),
+          h("label",null,"当前 SOUL",h("textarea",{"aria-label":"SOUL 人格",value:soul,disabled:busy,maxLength:6000,rows:12,spellCheck:false,onChange:e=>setSoul(e.target.value),style:{...field,width:"100%",resize:"vertical",lineHeight:1.65}})),
+          line(btn("保存人格",()=>run("soul-save",{soul},"SOUL 人格已保存。"),true,!soul.trim()),
+            btn("恢复默认人格",()=>{if(confirm("用默认人格替换当前 SOUL？现有内容会保留在历史版本中。"))void run("soul-reset",{},"已恢复默认人格。");})),
+          (data.companion?.soul_revisions||[]).length>0&&h("details",null,
+            h("summary",null,"人格版本历史（最多 20 条）"),
+            h("ol",{className:"ld-soul-history"},...(data.companion.soul_revisions||[]).map(r=>h("li",{key:r.id},
+              h("span",null,new Date(r.created*1000).toLocaleString()+" · "+r.source+" · "+r.preview),
+              btn("恢复此版",()=>{if(confirm("恢复该历史版本？当前内容会进入历史。"))void run("soul-restore",{revision:r.id},"已恢复历史人格。");})))))),
         hint("管理 QQ 直接私聊精灵，发送 #群管 查看命令。用 /hermes 加问题单独找 Hermes。已绑定的 Hermes 私聊可发送 /qq 管理 群管。下方为原有的 NeroNet 动作档案。")
       )));
 }

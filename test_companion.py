@@ -22,6 +22,48 @@ class Desk:
 
 
 class CompanionTests(unittest.TestCase):
+    def test_soul_edit_history_restore_and_secret_rejection(self):
+        c=Companion(None,":memory:")
+        self.addCleanup(c.close)
+        c._config=lambda:{"base_url":"https://example.org/v1","model":"test","provider":"OpenAI 兼容","key":"test"}
+        original=c.soul()
+        self.assertGreater(len(original),80)
+        revised=original+"\\n\\n我会简短回答，并尊重对方的节奏。"
+        c.set_soul(revised,"console")
+        self.assertEqual(c.soul(),revised)
+        self.assertEqual(c.soul_revisions()[0]["source"],"console")
+        self.assertEqual(c.settings()["soul"],revised)
+        with self.assertRaises(Refused):
+            c.set_soul(revised+"\\napi_key: abcdef123456789", "console")
+        c.restore_soul(c.soul_revisions()[0]["id"])
+        self.assertEqual(c.soul(),original)
+        self.assertEqual(c.soul_revisions()[0]["source"],"restore")
+
+    def test_guided_soul_learning_can_accept_refuse_and_search(self):
+        from qqdesk.search import Evidence
+        c=Companion(None,":memory:")
+        self.addCleanup(c.close)
+        cfg={"model":"test-model","thinking":"medium","base_url":"https://example.org/v1","key":"test","provider":"OpenAI 兼容"}
+        c._api=lambda:(cfg,"https://example.org/v1")
+        c._config=lambda:cfg
+        accepted={"choices":[{"message":{"content":json.dumps({"decision":"accept","reason":"与角色设定相符","addition":"梦幻精灵会优先用清楚简短的表达帮助少侠。"},ensure_ascii=False)}}]}
+        with patch.object(c,"_request",return_value=accepted):
+            reply=c.learn_soul("请记住，我更喜欢先听简短结论，再看原因。")
+        self.assertIn("融入灵魂",reply)
+        self.assertIn("优先用清楚简短",c.soul())
+        self.assertIn("管理 QQ 指导",[x["source"] for x in c.soul_revisions()])
+        denied={"choices":[{"message":{"content":json.dumps({"decision":"refuse","reason":"内容无关","addition":""},ensure_ascii=False)}}]}
+        with patch.object(c,"_request",return_value=denied):
+            before=c.soul()
+            reply=c.learn_soul("请把今天的天气永久记进人格里，之后每次都提醒我。")
+        self.assertIn("先不学",reply)
+        self.assertEqual(c.soul(),before)
+        evidence=Evidence([("检索","梦幻西游帮派","梦幻西游帮派资料","https://example.org/game")])
+        with patch("qqdesk.companion.lookup.retrieve",return_value=evidence) as search,patch.object(c,"_request",return_value=denied) as model:
+            c.learn_soul("梦幻西游帮派的公开玩法",online=True)
+        search.assert_called_once()
+        self.assertIn("https://example.org/game",model.call_args.args[1]["messages"][1]["content"])
+
     def test_group_requires_real_mention_and_private_owner_accepts_media(self):
         desk = Desk()
         base = {
@@ -64,7 +106,13 @@ class CompanionTests(unittest.TestCase):
             c.close()
             c=Companion(None,path)
             self.assertEqual(result,c.settings())
-            self.assertEqual(c.settings(),{**req,"provider":"OpenAI 兼容","base_url":"https://example.org/v1"})
+            self.assertEqual(c.settings()["model"],req["model"])
+            self.assertEqual(c.settings()["base_url"],"https://example.org/v1")
+            self.assertEqual(c.settings()["thinking"],req["thinking"])
+            self.assertEqual(c.settings()["image_model"],req["image_model"])
+            self.assertEqual(c.settings()["audio_model"],req["audio_model"])
+            self.assertEqual(c.settings()["tts_model"],req["tts_model"])
+            self.assertEqual(c.settings()["memory_days"],3)
             with patch.object(c,"_request",return_value={"choices":[{"message":{"content":"收到"}}]}) as post:
                 c.complete("private:100002","hello")
                 self.assertEqual(post.call_args.args[1]["model"],"gpt-manual")
@@ -223,6 +271,17 @@ class WebSearchTests(unittest.TestCase):
 
 
 class SearchDispatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_owner_can_guide_soul_learning_from_private_chat(self):
+        from unittest.mock import MagicMock
+        from qqdesk.service import Service
+        s=MagicMock()
+        s.asking={}
+        s.desk.owner="100002"
+        s.companion.learn_soul=MagicMock(return_value="已学习。")
+        reply=await Service.dispatch(s,object(),("message","","100002","联网学习：梦幻西游帮派玩法","1",[]))
+        self.assertEqual(reply,"已学习。")
+        s.companion.learn_soul.assert_called_once_with("梦幻西游帮派玩法",True)
+
     async def test_actual_group_message(self):
         from unittest.mock import AsyncMock
         from qqdesk.service import Service

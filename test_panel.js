@@ -16,7 +16,7 @@ const context=vm.createContext({N,y:"section",confirm:()=>true});
 vm.runInContext(fs.readFileSync("panel/card.js","utf8"),context);
 const calls=[];
 const record={success:true,life:{auto:true,news:false,initiative:false,primary:true,days:7},online:true,bot:"100001",owner:"100002",groups:[],flags:["娱乐","问答"],delegate:["禁言"]};
-record.companion={provider:"demo",base_url:"https://example.org/v1",model:"gpt-existing",thinking:"medium",memory_days:7};
+record.companion={provider:"demo",base_url:"https://example.org/v1",model:"gpt-existing",thinking:"medium",memory_days:7,soul:"".padEnd(100,"Dream-fairy soul. "),soul_revisions:[]};
 let failSave=true;
 const api={post:async(path,body)=>{
   assert.equal(path,"/api/system/qqdesk");
@@ -29,8 +29,14 @@ const api={post:async(path,body)=>{
   if(body.op==="companion-save"){
     if(failSave)return {success:false,message:"未通过校验"};
     const {key,owner,bot,op,...saved}=body;
-    record.companion=saved;
+    record.companion={...record.companion,...saved};
   }
+  if(body.op==="soul-save"){
+    record.companion.soul=body.soul;
+    record.companion.soul_revisions=[{id:1,source:"console",created:Math.floor(Date.now()/1000),preview:body.soul.slice(0,50)}];
+  }
+  if(body.op==="soul-reset")record.companion.soul="".padEnd(100,"Default dream-fairy soul. ");
+  if(body.op==="soul-restore")record.companion.soul="".padEnd(100,"Restored dream-fairy soul. ");
   const r={...record};
   if(body.op==="check") r.checked={name:"示例群",id:"100003",role:"管理员",count:3};
   if(body.op==="register"){
@@ -90,8 +96,20 @@ async function click(label){
   assert.equal(field("对话模型").props.value,"deepseek-v4-flash");
   failSave=false;await save();
   assert.equal(field("API 密钥").props.value,"");
-  await component.props.actions.props.onClick();render();
+  await component.props.actions.props.onClick();
+  await new Promise(resolve=>setTimeout(resolve,10));render();
   assert.equal(field("对话模型").props.value,"deepseek-v4-flash");
   assert.equal(field("图像生成与编辑").props.value,"gpt-image");
-  console.log("Settings card: group actions, editable dropdowns, error retry, save and refresh OK");
+  const soulField=field("SOUL 人格");
+  assert(soulField && soulField.props.value.includes("Dream-fairy soul."));
+  soulField.props.onChange({target:{value:"梦幻精灵的灵魂人格：".padEnd(100,"灵")}});
+  render();
+  assert(field("SOUL 人格").props.value.startsWith("梦幻精灵的灵魂人格："));
+  assert.equal(select("保存人格").props.disabled,false);
+  await click("保存人格");
+  assert(field("SOUL 人格").props.value.startsWith("梦幻精灵的灵魂人格："));
+  assert.equal(calls.at(-1),"soul-save");
+  await click("恢复默认人格");
+  assert.equal(calls.at(-1),"soul-reset");
+  console.log("Settings card: model settings, editable SOUL, version-safe reset, group actions OK");
 })().catch(err=>{console.error(err);process.exitCode=1;});

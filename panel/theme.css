@@ -88,6 +88,13 @@ select option{color:var(--console-ink);background:var(--console-panel)}
 .ld-ai summary:after{content:"";width:8px;height:8px;transform:rotate(45deg);border:solid var(--console-muted);border-width:0 1.5px 1.5px 0;margin:0 2px 4px 6px}
 .ld-ai[open] summary:after{transform:rotate(225deg);margin-bottom:-4px}
 .ld-ai form{display:grid;gap:18px;padding:20px;min-width:0}
+.ld-soul{margin:0 20px 20px;border:1px solid var(--console-border);border-radius:12px;overflow:hidden;background:var(--console-panel)}
+.ld-soul>summary{cursor:pointer;padding:14px 16px;background:var(--console-nav);font-weight:650}
+.ld-soul>summary span{float:right;color:var(--console-muted);font-size:12px}
+.ld-soul>label,.ld-soul>.ld-hint,.ld-soul>div,.ld-soul>details{margin:14px 16px;display:block}
+.ld-soul textarea{font-family:var(--console-mono);font-size:13px;white-space:pre-wrap}
+.ld-soul-history{display:grid;gap:10px;padding-left:22px}
+.ld-soul-history li{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--console-muted)}
 .ld-connect,.ld-fields,.ld-options,.ld-model{display:grid;gap:14px;align-items:end;min-width:0}
 .ld-connect{grid-template-columns:1fr 1.6fr 1fr}
 .ld-fields{grid-template-columns:repeat(2,minmax(0,1fr));border-block:1px solid var(--console-border);padding-block:18px}

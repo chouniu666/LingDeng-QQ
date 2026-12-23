@@ -192,24 +192,30 @@ class Service:
                     if req.get("op")!="list" and req.get("bot")!=self.desk.bot:
                         raise Refused("账号已变更，请刷新后核对机器人。")
                     op=req.get("op")
-                    if op in ("life","companion-save","companion-models") and req.get("owner")!=self.desk.owner:
+                    if op in ("life","companion-save","companion-models","soul-save","soul-restore","soul-reset") and req.get("owner")!=self.desk.owner:
                         raise Refused("管理 QQ 已变更，请刷新。")
                     if op=="companion-models":
                         result=await asyncio.to_thread(self.companion.models,req)
                     else:
                         async with self.lock:
-                            if op in ("life","companion-save"):
+                            if op in ("life","companion-save","soul-save","soul-restore","soul-reset"):
                                 if req.get("owner")!=self.desk.owner:
                                     raise Refused("管理 QQ 已变更，请刷新。")
                                 if op=="life":
                                     if self.secondary and req.get("feature")!="auto":
                                         raise Refused("仅主号支持主动联系。")
                                     self.companion.life.set(req.get("feature"),req.get("value"))
-                                else:
+                                elif op=="companion-save":
                                     saved=self.companion.configure(req)
+                                elif op=="soul-save":
+                                    saved=self.companion.set_soul(req.get("soul"),"console")
+                                elif op=="soul-restore":
+                                    saved=self.companion.restore_soul(req.get("revision"))
+                                else:
+                                    from .companion import PERSONA
+                                    saved=self.companion.set_soul(PERSONA,"reset")
                                 result=self.desk.overview()
-                                if op=='companion-save':
-                                    result['companion']=saved
+                                result['companion']=saved if op.startswith("soul-") or op=="companion-save" else result.get("companion")
                             else:
                                 result=await self.desk.console(req)
                             if op in ("retention","owner"):
@@ -452,6 +458,13 @@ class Service:
         arg=parts[1] if len(parts)>1 else ""
         c=self.companion
         scope=c.scope(g,u)
+        lesson=re.match(r"^(联网学习|学习|进化)\s*[:：]?\s*(.*)$",prompt,re.S)
+        if lesson:
+            if g:
+                return "灵魂学习只接受管理 QQ 私聊，请直接私聊我。"
+            if not lesson.group(2).strip():
+                return "把要学习的内容写在「学习」或「联网学习」后面。"
+            return await asyncio.to_thread(c.learn_soul,lesson.group(2),lesson.group(1)=="联网学习")
         if not g and prompt in ("别主动找我","暂停主动联系","恢复主动联系") and not self.secondary:
             on=prompt=="恢复主动联系"
             c.life.set("initiative",on)
