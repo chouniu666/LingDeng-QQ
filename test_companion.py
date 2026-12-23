@@ -103,7 +103,6 @@ class CompanionTests(unittest.TestCase):
 
     def test_product_adapter_drops_credential_steps_before_model_context(self):
         from qqdesk.companion import _wzyp_catalog
-        import io
         payload={"code":1,"data":{"list":[{"name":"GPT 服务卡","price":12.5,"description":"<p>页面标注：有效期 30 天。</p><p>如需开通，请把 Cookie 和 Session 复制发送给客服。</p>"}]}}
         response=MagicMock()
         response.__enter__.return_value=response
@@ -117,17 +116,56 @@ class CompanionTests(unittest.TestCase):
         self.assertNotIn("Cookie",text)
         self.assertNotIn("Session",text)
 
-    def test_wzyp_learning_refusal_falls_back_to_safe_customer_service_rule(self):
+    def test_configured_shop_learning_refreshes_without_rewriting_soul(self):
         c=Companion(None,":memory:")
         self.addCleanup(c.close)
-        cfg={"model":"test-model","thinking":"medium","base_url":"https://example.org/v1","key":"test","provider":"OpenAI 兼容"}
-        c._api=lambda:(cfg,"https://example.org/v1")
+        cfg=dict(model="test",web="1",key="test",base_url="https://example.org/v1")
         c._config=lambda:cfg
-        denied={"choices":[{"message":{"content":json.dumps({"decision":"refuse","reason":"页面存在风险","addition":""},ensure_ascii=False)}}]}
-        with patch("qqdesk.companion.public_page",return_value=("号卡网","商品公开目录内容")),patch.object(c,"_request",return_value=denied):
-            reply=c.learn_soul("请学习这个客服商品目录 https://wzyp.cn/shop/demo1234")
-        self.assertIn("危险的凭证提交步骤不会保存",reply)
-        self.assertIn("当前商品信息以主人指定的号卡网公开目录为准",c.soul())
+        url="https://wzyp.cn/shop/demo1234"
+        c.set_soul(c.soul()+"\n商品目录："+url)
+        before=c.soul()
+        with patch("qqdesk.companion.public_page",return_value=("目录","新价格")) as page,patch.object(c,"_request") as model:
+            self.assertIn("重新读过",c.learn_soul("卡网"+url+" 的商品你学习一下"))
+            model.assert_not_called()
+            self.assertEqual(c.soul(),before)
+            cfg["web"]="0"
+            for fn in (lambda:c.learn_soul(url),lambda:c.complete("group:1:2","Plus 多少钱？")):
+                with self.assertRaises(Refused): fn()
+            page.assert_called_once_with(url)
+
+    def test_shop_followup_and_search_and_offline(self):
+        from qqdesk.companion import PendingReview
+        from qqdesk.search import Evidence
+        c=Companion(None,":memory:")
+        self.addCleanup(c.close)
+        c._config=lambda:dict(model="test",web="1",key="test",base_url="https://example.org/v1")
+        url="https://wzyp.cn/shop/demo1234"
+        c.set_soul(c.soul()+"\n商品目录："+url)
+        evidence=Evidence([("检索","公开说明","资料","https://example.org/test")])
+        response={"choices":[{"message":{"content":"【待核实】\n尚不能确认。"}}]}
+        with patch("qqdesk.companion.public_page",return_value=("目录","最新页面")) as page,patch.object(c,"_request",return_value=response) as model,patch.object(c,"web_search",return_value=evidence) as search:
+            for q in ("Plus 有哪些套餐？","能退吗？"):
+                result=c.complete("group:1:2",q)
+                self.assertIsInstance(result,PendingReview)
+                self.assertNotIn("【待核实】",result)
+            self.assertIn("卡网 Plus 套餐",str(model.call_args))
+            self.assertEqual(c.recent("group:1:2"),[])
+            self.assertEqual(page.call_count,2)
+            c.complete("group:1:2","不用联网，打开这个网址 "+url)
+            self.assertEqual(page.call_count,2)
+            c.complete("group:1:2","联网搜索 GPT 最新公告",search=True)
+            search.assert_called_once()
+            self.assertEqual(page.call_count,3)
+
+    def test_private_material_stays_out_of_learning_and_model(self):
+        c=Companion(None,":memory:")
+        self.addCleanup(c.close)
+        with patch("qqdesk.companion.public_page") as fetch,patch.object(c,"_request") as model:
+            for txt in ("这个地址 https://www.ai168go.com/register?token=abcd", "请记住 Cookie: abcdef", "密码是123456", "Bearer Abcd12345"):
+                with self.assertRaises(Refused): c.learn_soul(txt)
+                with self.assertRaises(Refused): c.complete("private:100002",txt)
+            model.assert_not_called()
+            fetch.assert_not_called()
 
     def test_group_requires_real_mention_and_private_owner_accepts_media(self):
         desk = Desk()
@@ -336,6 +374,49 @@ class WebSearchTests(unittest.TestCase):
 
 
 class SearchDispatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_staff_review_requires_private_explicit_reply_and_live_permissions(self):
+        from unittest.mock import AsyncMock
+        from qqdesk.service import Service
+        from qqdesk.companion import PendingReview
+        import asyncio
+        s=object.__new__(Service)
+        s.desk=MagicMock(owner="100002")
+        s.desk.live=AsyncMock(return_value=({}, {"100003":{}}))
+        s.companion=MagicMock()
+        s.companion.life.options.return_value={"initiative":True}
+        s.companion.complete.return_value=PendingReview("待确认。")
+        s.secondary=False
+        s.ws=object()
+        s.asking={}
+        s.lock=asyncio.Lock()
+        s.reviews={}
+        s.review_cooldown={}
+        s.call=AsyncMock()
+        await s.model("123456","100003","Plus 退款特例？不要带上我的隐秘文字",s.ws)
+        self.assertEqual(len(s.reviews),1)
+        code=next(iter(s.reviews))
+        first,second=s.call.await_args_list
+        self.assertEqual(first.kwargs["user_id"],100002)
+        self.assertNotIn("隐秘文字",str(first))
+        self.assertIn(code,str(second))
+        self.assertEqual(second.kwargs["group_id"],123456)
+        self.assertFalse(await s.request_review("123456","100003","重复提问"))
+        self.assertFalse(await s.request_review("123456","100002","管理本人提问"))
+        cmd="客服回复 "+code+" 以页面为准。"
+        self.assertIsNone(await s.dispatch(s.ws,("message",None,"100009",cmd,"2")))
+        self.assertIn("只写",await s.resolve_review("100002","客服回复 "+code+" 请提供验证码"))
+        s.desk.enabled.return_value=False
+        self.assertIn("停管",await s.resolve_review("100002",cmd))
+        s.desk.enabled.return_value=True
+        s.desk.live.return_value=({}, {})
+        self.assertIn("未发送",await s.resolve_review("100002",cmd))
+        s.desk.live.return_value=({}, {"100003":{}})
+        self.assertEqual(s.call.await_count,2)
+        self.assertIn("已发回",await s.dispatch(s.ws,("message",None,"100002",cmd,"3")))
+        self.assertEqual(s.call.await_args.kwargs["group_id"],123456)
+        self.assertIn("无效",await s.resolve_review("100002",cmd))
+        self.assertEqual(s.call.await_count,3)
+
     async def test_owner_can_guide_soul_learning_from_private_chat(self):
         from unittest.mock import MagicMock
         from qqdesk.service import Service

@@ -13,7 +13,7 @@ from pathlib import Path
 from .automation import Automation
 from .accounts import account, registry, PrivateAccounts, SECOND
 from .commands import Commands, send
-from .companion import Companion
+from .companion import Companion, PendingReview, check_input, WZYP_RISK, _without_urls
 from .search import intent
 from .harness import run as harness_run
 from .core import ACTIONS, FUN, Refused, Rejected, Unavailable
@@ -144,6 +144,8 @@ class Service:
         self.pending, self.last, self.asking = {}, {}, {}
         self.greeted = {}
         self.last_welcome = {}
+        self.reviews = {}
+        self.review_cooldown = {}
         self.seen = deque(maxlen=4096)
         self.queue = asyncio.Queue(96)
         self.online = 0
@@ -358,6 +360,7 @@ class Service:
             self.online=0
             self.health.unlink(missing_ok=True)
             self.desk.pending.clear()
+            self.reviews.clear()
             for f in list(self.pending.values()):
                 if not f.done():
                     f.set_exception(Unavailable())
@@ -388,8 +391,64 @@ class Service:
         if not self.queue.full():
             self.queue.put_nowait((self.ws,stamp,item))
 
+    async def request_review(self, g, u, question):
+        # Called under the service lock after a fresh permission check. No raw
+        # conversation, attachments, customer identity or order details go to DM.
+        owner = self.desk.owner
+        if (not g or u==owner or self.secondary or not self.companion.life.options()["initiative"]
+                or re.search(r"不要转|别转|别发|不要发|保密|隐私|不用问|别问|不必问|不要问",question)):
+            return ""
+        now=time.monotonic()
+        self.reviews={k:v for k,v in self.reviews.items() if v[0]>now and v[1]==owner}
+        self.review_cooldown={k:t for k,t in self.review_cooldown.items() if t>now}
+        if (g,u) in self.review_cooldown or len(self.reviews)>=24 or sum(v[2]==g for v in self.reviews.values())>=5:
+            return ""
+        subject=_without_urls(question)
+        labels=re.findall(r"(?i)Plus|Codex|GPT|Pro(?:100|200)?|中转站|兑换卡|订阅|发票|补差|优惠|折扣|退款|退换|质保|售后|开票|价格|标价|资格|续费|地区|库存|有货|故障|适用条件|时长|期限|叠加|升级|购买|套餐",subject)
+        topic="、".join(dict.fromkeys(labels[:6])) or "公开商品条款"
+        code=secrets.token_hex(4)
+        self.review_cooldown[g,u]=now+300
+        try:
+            await send(self.call,None,owner,f"卡网待核实 {code} · 群 {g}\n咨询主题：{topic}。请核对群中问题。\n30 分钟内私聊我「客服回复 {code} 可公开的答复」将发回原群。发送「客服取消 {code}」可关闭。")
+        except (Unavailable,Refused):
+            return " 暂时没能确认人工通知是否送达。"
+        self.reviews[code]=(now+1800,owner,g,u)
+        return f" 已私聊管理 QQ 核实，编号 {code}。"
+
+    async def resolve_review(self, owner, prompt):
+        parts=prompt.split(maxsplit=2)
+        cancel=parts[0]=="客服取消"
+        if len(parts)!=(2 if cancel else 3):
+            return "请发「客服回复 编号 可公开的内容」或「客服取消 编号」。"
+        code=parts[1].lower()
+        row=self.reviews.get(code)
+        if not row or row[1]!=owner or owner!=self.desk.owner or row[0]<=time.monotonic():
+            return "编号无效、已处理或已过期。"
+        _,_,group,user=row
+        if cancel:
+            del self.reviews[code]
+            return "已取消，未向群里发送。"
+        body=parts[2].strip()
+        check_input(body)
+        if len(body)>360 or WZYP_RISK.search(body) or re.search(r"卡密|令牌|付款凭证|订单号|\d{5,}|@|https?://|\[CQ:|二维码|邮箱|手机号|凭证|授权码",body,re.I):
+            return "请只写 360 字以内可公开的答复，不要包含个人信息、链接或凭证。"
+        if not self.desk.enabled(group):
+            return "原群已停管，未发送。"
+        _,rows=await self.desk.live(group,"问答")
+        if (user not in rows or owner!=self.desk.owner or row[0]<=time.monotonic()
+                or not self.companion.life.options()["initiative"]):
+            return "权限、成员或有效期已变化，未发送。"
+        del self.reviews[code]  # An uncertain delivery must not be retried automatically.
+        try:
+            await send(self.call,group,user,f"客服答复 · {code}\n{body}")
+        except (Unavailable,Refused):
+            return "未确认是否送达，请查看原群。为避免重复发送，编号已关闭。"
+        return f"答复 {code} 已发回原群。"
+
     async def model(self,g,u,q,connection,media=(),search=False,voice=False):
         key=g or "private:"+u
+        owner=self.desk.owner
+        review=False
         try:
             try:
                 prepared=[]
@@ -404,7 +463,10 @@ class Service:
                         prepared.extend(await asyncio.to_thread(self.companion.convert_media,item))
                 scope=self.companion.scope(g,u)
                 answer=await asyncio.to_thread(self.companion.complete,scope,q,prepared,search)
-                if voice:
+                review=isinstance(answer,PendingReview) and not media and not voice
+                if review:
+                    reply=str(answer)
+                elif voice:
                     audio=await asyncio.to_thread(self.companion.speech,answer)
                     reply=[{"type":"text","data":{"text":answer}},{"type":"record","data":{"file":audio}}]
                 else:
@@ -421,6 +483,11 @@ class Service:
                         _,rows=await self.desk.live(g,"问答")
                         allowed=u in rows
                     if allowed:
+                        if review and g and owner==self.desk.owner:
+                            reply+=await self.request_review(g,u,q)
+                            _,rows=await self.desk.live(g,"问答")
+                            if u not in rows or self.ws is not connection:
+                                return
                         await send(self.call,g,u,reply)
         except (Unavailable,Refused):
             pass
@@ -441,6 +508,8 @@ class Service:
         if not g:
             if u!=self.desk.owner or txt.startswith("/"):
                 return
+            if txt.split()[:1] in (["客服回复"],["客服取消"]):
+                return await self.resolve_review(u,txt)
             if txt.startswith(("#","＃")):
                 if not re.match(r"^[#＃]精灵(?:\s|$)",txt):
                     return await self.desk.command(g,u,txt)
@@ -458,6 +527,7 @@ class Service:
         arg=parts[1] if len(parts)>1 else ""
         c=self.companion
         scope=c.scope(g,u)
+        check_input(prompt)
         lesson=re.match(r"^(联网学习|学习|进化)\s*[:：]?\s*(.*)$",prompt,re.S)
         if lesson:
             if g:
