@@ -64,6 +64,30 @@ class CompanionTests(unittest.TestCase):
         search.assert_called_once()
         self.assertIn("https://example.org/game",model.call_args.args[1]["messages"][1]["content"])
 
+    def test_public_url_learning_is_not_blocked_as_private_or_advertising(self):
+        c=Companion(None,":memory:")
+        self.addCleanup(c.close)
+        cfg={"model":"test-model","thinking":"medium","base_url":"https://example.org/v1","key":"test","provider":"OpenAI 兼容"}
+        c._api=lambda:(cfg,"https://example.org/v1")
+        c._config=lambda:cfg
+        accepted={"choices":[{"message":{"content":json.dumps({"decision":"accept","reason":"主人指定的客服知识","addition":"回答商品问题时先说明页面明示的套餐内容和限制。"},ensure_ascii=False)}}]}
+        with patch("qqdesk.companion.public_page",return_value=("商品说明","这是主人指定的商品服务页面，提供套餐内容、适用条件、购买步骤和售后说明。")) as fetch,patch.object(c,"_request",return_value=accepted) as model:
+            reply=c.learn_soul("学习一下这个商品并用来做客服 https://wzyp.cn/shop/8VU5XZ14",online=True)
+        fetch.assert_called_once_with("https://wzyp.cn/shop/8VU5XZ14")
+        self.assertIn("愿意记住",reply)
+        prompt=model.call_args.args[1]["messages"][1]["content"]
+        self.assertIn("商业介绍、产品说明或推广内容不会仅因属于广告而拒绝",prompt)
+        self.assertIn("商品说明",prompt)
+
+    def test_public_product_catalog_adapter_uses_site_token_without_redirects(self):
+        from qqdesk.companion import public_page
+        import socket
+        with patch("qqdesk.companion._wzyp_catalog",return_value="公开商品内容") as catalog,patch("qqdesk.companion.socket.getaddrinfo",return_value=[(socket.AF_INET,socket.SOCK_STREAM,6,"",("8.8.8.8",443))]):
+            title,body=public_page("https://wzyp.cn/shop/8VU5XZ14")
+        self.assertIn("商品目录",title)
+        self.assertEqual(body,"公开商品内容")
+        catalog.assert_called_once_with("8VU5XZ14")
+
     def test_group_requires_real_mention_and_private_owner_accepts_media(self):
         desk = Desk()
         base = {
