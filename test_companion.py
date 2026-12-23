@@ -72,8 +72,8 @@ class CompanionTests(unittest.TestCase):
         c._config=lambda:cfg
         accepted={"choices":[{"message":{"content":json.dumps({"decision":"accept","reason":"主人指定的客服知识","addition":"回答商品问题时先说明页面明示的套餐内容和限制。"},ensure_ascii=False)}}]}
         with patch("qqdesk.companion.public_page",return_value=("商品说明","这是主人指定的商品服务页面，提供套餐内容、适用条件、购买步骤和售后说明。")) as fetch,patch.object(c,"_request",return_value=accepted) as model:
-            reply=c.learn_soul("学习一下这个商品并用来做客服 https://wzyp.cn/shop/8VU5XZ14",online=True)
-        fetch.assert_called_once_with("https://wzyp.cn/shop/8VU5XZ14")
+            reply=c.learn_soul("学习一下这个商品并用来做客服 https://wzyp.cn/shop/demo1234",online=True)
+        fetch.assert_called_once_with("https://wzyp.cn/shop/demo1234")
         self.assertIn("愿意记住",reply)
         prompt=model.call_args.args[1]["messages"][1]["content"]
         self.assertIn("商业介绍、产品说明或推广内容不会仅因属于广告而拒绝",prompt)
@@ -84,10 +84,50 @@ class CompanionTests(unittest.TestCase):
         from qqdesk.companion import public_page
         import socket
         with patch("qqdesk.companion._wzyp_catalog",return_value="公开商品内容") as catalog,patch("qqdesk.companion.socket.getaddrinfo",return_value=[(socket.AF_INET,socket.SOCK_STREAM,6,"",("8.8.8.8",443))]):
-            title,body=public_page("https://wzyp.cn/shop/8VU5XZ14")
+            title,body=public_page("https://wzyp.cn/shop/demo1234")
         self.assertIn("商品目录",title)
         self.assertEqual(body,"公开商品内容")
-        catalog.assert_called_once_with("8VU5XZ14")
+        catalog.assert_called_once_with("demo1234")
+
+    def test_shop_catalog_questions_fetch_fresh_safe_listing(self):
+        c=Companion(None,":memory:")
+        self.addCleanup(c.close)
+        c._config=lambda:{"base_url":"https://example.org/v1","model":"test","provider":"OpenAI 兼容","key":"test"}
+        c.set_soul(c.soul()+"\n商品目录：https://wzyp.cn/shop/demo1234")
+        response={"choices":[{"message":{"content":"页面显示一款商品，标价 9.9 元。"}}]}
+        with patch("qqdesk.companion.public_page",return_value=("商品目录","商品：GPT 体验卡\n页面标价：9.9\n商家说明：页面信息")) as page,patch.object(c,"_request",return_value=response) as model:
+            answer=c.complete("private:100002","卡网GPT商品多少钱？")
+        page.assert_called_once()
+        self.assertIn("商品目录",model.call_args.args[1]["messages"][-2]["content"])
+        self.assertIn("9.9 元",answer)
+
+    def test_product_adapter_drops_credential_steps_before_model_context(self):
+        from qqdesk.companion import _wzyp_catalog
+        import io
+        payload={"code":1,"data":{"list":[{"name":"GPT 服务卡","price":12.5,"description":"<p>页面标注：有效期 30 天。</p><p>如需开通，请把 Cookie 和 Session 复制发送给客服。</p>"}]}}
+        response=MagicMock()
+        response.__enter__.return_value=response
+        response.read.return_value=json.dumps(payload).encode()
+        with patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.return_value=response
+            text=_wzyp_catalog("demo1234")
+        self.assertIn("GPT 服务卡",text)
+        self.assertIn("12.5",text)
+        self.assertIn("有效期 30 天",text)
+        self.assertNotIn("Cookie",text)
+        self.assertNotIn("Session",text)
+
+    def test_wzyp_learning_refusal_falls_back_to_safe_customer_service_rule(self):
+        c=Companion(None,":memory:")
+        self.addCleanup(c.close)
+        cfg={"model":"test-model","thinking":"medium","base_url":"https://example.org/v1","key":"test","provider":"OpenAI 兼容"}
+        c._api=lambda:(cfg,"https://example.org/v1")
+        c._config=lambda:cfg
+        denied={"choices":[{"message":{"content":json.dumps({"decision":"refuse","reason":"页面存在风险","addition":""},ensure_ascii=False)}}]}
+        with patch("qqdesk.companion.public_page",return_value=("号卡网","商品公开目录内容")),patch.object(c,"_request",return_value=denied):
+            reply=c.learn_soul("请学习这个客服商品目录 https://wzyp.cn/shop/demo1234")
+        self.assertIn("危险的凭证提交步骤不会保存",reply)
+        self.assertIn("当前商品信息以主人指定的号卡网公开目录为准",c.soul())
 
     def test_group_requires_real_mention_and_private_owner_accepts_media(self):
         desk = Desk()
