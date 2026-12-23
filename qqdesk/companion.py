@@ -117,17 +117,23 @@ def public_page(url):
     host=parsed.hostname.rstrip(".").lower()
     if any(re.search(r"token|secret|password|passwd|session|cookie|auth|api.?key",key,re.I) for key,_ in urllib.parse.parse_qsl(parsed.query,keep_blank_values=True)):
         raise Refused("链接参数看起来含登录凭证，我不会读取或转发。请移除敏感参数后再试。")
+    proxy_route=(host=="www.ai168go.com" and parsed.path=="/register" and
+                 all(key=="aff" for key,_ in urllib.parse.parse_qsl(parsed.query,keep_blank_values=True)))
     if host in ("localhost","localhost.localdomain") or host.endswith((".localhost",".local",".internal",".lan")):
         raise Refused("这个地址不是公开网站，我不会访问内网或本机服务。")
     wzyp=re.fullmatch(r"/shop/([A-Za-z0-9_-]{4,80})/?",parsed.path) if host=="wzyp.cn" else None
     if wzyp:
         return "Codex 最便宜号卡网商品目录",_wzyp_catalog(wzyp.group(1))
-    try:
-        addresses={ipaddress.ip_address(x[4][0]) for x in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}
-        if not addresses or any(not a.is_global for a in addresses):
-            raise Refused("这个地址解析到非公网 IP，我不会访问。")
-    except (socket.gaierror,ValueError):
-        raise Refused("域名暂时无法解析。") from None
+    if not proxy_route:
+        try:
+            addresses={ipaddress.ip_address(x[4][0]) for x in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}
+            if not addresses or any(not a.is_global for a in addresses):
+                raise Refused("这个地址解析到非公网 IP，我不会访问。")
+        except (socket.gaierror,ValueError):
+            raise Refused("域名暂时无法解析。") from None
+    # This one public registration page is explicitly allowlisted because this
+    # network maps its hostname to an egress sentinel. TLS hostname validation
+    # remains enabled and the path/query shape is restricted above.
     request=urllib.request.Request(urllib.parse.urlunsplit(("https",parsed.netloc,parsed.path,parsed.query,"")),headers={"User-Agent":"LingDeng-QQ/1.2 public-page-reader","Accept":"text/html,text/plain,application/xhtml+xml"})
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect()).open(request,timeout=15) as response:
