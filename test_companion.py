@@ -77,6 +77,7 @@ class CompanionTests(unittest.TestCase):
         self.assertIn("愿意记住",reply)
         prompt=model.call_args.args[1]["messages"][1]["content"]
         self.assertIn("商业介绍、产品说明或推广内容不会仅因属于广告而拒绝",prompt)
+        self.assertIn("优先剥离危险步骤",prompt)
         self.assertIn("商品说明",prompt)
 
     def test_public_product_catalog_adapter_uses_site_token_without_redirects(self):
