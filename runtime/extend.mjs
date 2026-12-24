@@ -6,14 +6,19 @@ function replace(a,b){
   if(s.split(a).length!==2) throw Error("Review NeroNet 2.3.2 hook: "+a.slice(0,52));
   s=s.replace(a,()=>b);
 }
+function replaceAll(a,b){
+  if(!s.includes(a)){if(s.includes(b)) return;throw Error("Review NeroNet 2.3.2 hook: "+a.slice(0,52));}
+  s=s.split(a).join(b);
+}
 // The bundled runtime belongs to the upstream project. Check and announce
 // LingDeng-QQ releases under this fork's version instead of upstream updates.
-replace('version: "2.3.2"', 'version: "1.2.9"');
-replace('version: "1.2.8"', 'version: "1.2.9"');
+replace('version: "2.3.2"', 'version: "1.2.10"');
+replace('version: "1.2.8"', 'version: "1.2.10"');
+replace('version: "1.2.9"', 'version: "1.2.10"');
 replace("https://api.github.com/repos/RinkaSK/NeroNet/releases/latest",
         "https://api.github.com/repos/chouniu666/LingDeng-QQ/releases/latest");
-replace("https://github.com/RinkaSK/NeroNet/releases",
-        "https://github.com/chouniu666/LingDeng-QQ/releases");
+replaceAll("https://github.com/RinkaSK/NeroNet/releases",
+           "https://github.com/chouniu666/LingDeng-QQ/releases");
 if(!s.includes('const privacyRoot=path64.dirname(home3);')){
 const anchor='const images = new ImageCache({ dir: path64.join(home3, "data", "neronet-images")';
 replace(anchor,`const privacyRoot=path64.dirname(home3);
