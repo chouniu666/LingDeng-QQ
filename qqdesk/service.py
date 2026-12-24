@@ -35,6 +35,27 @@ def welcome(template, previous=None):
     return secrets.choice([s for s in choices if s!=previous] or choices)
 
 
+def image_prompt(text):
+    """Return the full request when the user clearly asks to create an image."""
+    value = text.strip()
+    if not value:
+        return None
+    if re.search(r"(?:有没有|是否有|怎么|如何|为什么|为啥|支持不支持|有无).{0,12}(?:生图|画图|生成.{0,8}(?:图片|图像|照片)|(?:图片|图像|照片).{0,8}生成)", value):
+        return None
+    if re.match(r"^(?:画图|生图|绘图|做图)(?:[：:，,\s]|$)", value):
+        return re.sub(r"^(?:画图|生图|绘图|做图)[：:，,\s]*", "", value).strip()
+    image = r"(?:图片|图像|照片|相片|海报|插画|头像|壁纸|封面|配图|图画|画面|画|图)"
+    create = r"(?:画|绘制|生成|创作|制作|做|出)"
+    if re.search(create + r".{0,48}" + image + r"|" + image + r".{0,32}" + create, value):
+        return value
+    if re.search(r"(?:请|帮我|给我|麻烦|替我)?\s*(?:画|绘制)\s*(?:一张|一幅|一个|个)\s*", value):
+        return value
+    if (re.search(r"(?:来|给我|我要|我想要|想要|需要).{0,40}" + image, value)
+            and not re.search(r"(?:看|查看|找|搜索|现成|已有)", value)):
+        return value
+    return None
+
+
 HEALTH = Path("/state/health")
 BIND = "172.23.0.3"
 PEER = "172.23.0.2"
@@ -557,8 +578,11 @@ class Service:
             return
         if key in self.asking:
             return None if g else "还在想上一条，稍等我一下。"
-        if action=="画图" and arg:
-            job=self.image(g,u,arg,ws)
+        image_request=image_prompt(prompt)
+        if image_request is not None:
+            if not image_request:
+                return "想画什么？请补充画面内容，例如「画图 一只在月光下的橘猫」。"
+            job=self.image(g,u,image_request,ws)
         elif action=="改图" and arg and media:
             job=self.image_edit(g,u,arg,ws,media)
         elif prompt or media:
@@ -595,12 +619,18 @@ class Service:
             async with self.lock:
                 if self.ws is connection and (self.desk.enabled(g) if g else u==self.desk.owner):
                     if g: await self.desk.live(g,"问答")
-                    caption=self.companion.decorate(self.companion.scope(g,u),"画图","梦幻精灵画好了。")
-                    parts=caption if isinstance(caption,list) else [{"type":"text","data":{"text":caption}}]
-                    parts.append({"type":"image","data":{"file":image}})
-                    await send(self.call,g,u,parts)
+                    await send(self.call,g,u,[
+                        {"type":"image","data":{"file":image}},
+                        {"type":"text","data":{"text":"画好了"}},
+                    ])
+        except Refused as e:
+            async with self.lock:
+                if self.ws is connection and (self.desk.enabled(g) if g else u==self.desk.owner):
+                    await send(self.call,g,u,str(e))
         except Exception:
-            pass
+            async with self.lock:
+                if self.ws is connection and (self.desk.enabled(g) if g else u==self.desk.owner):
+                    await send(self.call,g,u,"生图服务暂时不可用，请稍后重试或检查图像模型配置。")
         finally:
             self.asking.pop(g or "private:"+u,None)
 

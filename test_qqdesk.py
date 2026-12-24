@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 from qqdesk.commands import Commands, Refused, Unavailable
-from qqdesk.service import incoming
+from qqdesk.service import image_prompt, incoming
 
 BOT, OWNER, A, B, USER, OTHER = ("100001","100002","200001","200002","300001","300002")
 CFG={"owner":OWNER, "bot":BOT}
@@ -34,6 +34,19 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
 
     def writes(self):
         return [c for c in self.api.await_args_list if c.args[0].startswith(("send_","set_"))]
+
+    def test_image_prompt_routing(self):
+        for text in (
+            "画一张月光下的橘猫",
+            "画图 月光下的橘猫",
+            "生成一张海报",
+            "生成赛博朋克城市的图片",
+            "给我一张雪山照片",
+            "我想要一幅水彩画",
+        ):
+            self.assertIsNotNone(image_prompt(text), text)
+        for text in ("有没有生图功能", "如何生成图片", "看图"):
+            self.assertIsNone(image_prompt(text), text)
 
     async def dm(self,text,uid=OWNER):
         return await self.d.command(None,uid,"#"+text)
