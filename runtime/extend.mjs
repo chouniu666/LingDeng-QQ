@@ -2,16 +2,19 @@ import fs from "node:fs";
 const file="/opt/neronet/NeroNet/app/index.mjs";
 let s=fs.readFileSync(file,"utf8");
 function replace(a,b){
+  if(s.includes(b)) return;
   if(s.split(a).length!==2) throw Error("Review NeroNet 2.3.2 hook: "+a.slice(0,52));
   s=s.replace(a,()=>b);
 }
 // The bundled runtime belongs to the upstream project. Check and announce
 // LingDeng-QQ releases under this fork's version instead of upstream updates.
-replace('version: "2.3.2"', 'version: "1.2.8"');
+replace('version: "2.3.2"', 'version: "1.2.9"');
+replace('version: "1.2.8"', 'version: "1.2.9"');
 replace("https://api.github.com/repos/RinkaSK/NeroNet/releases/latest",
         "https://api.github.com/repos/chouniu666/LingDeng-QQ/releases/latest");
 replace("https://github.com/RinkaSK/NeroNet/releases",
         "https://github.com/chouniu666/LingDeng-QQ/releases");
+if(!s.includes('const privacyRoot=path64.dirname(home3);')){
 const anchor='const images = new ImageCache({ dir: path64.join(home3, "data", "neronet-images")';
 replace(anchor,`const privacyRoot=path64.dirname(home3);
             const qqPrivacy=new LocalPrivacy(privacyRoot,privacyRoot==="/second"?"/control2":"/control",client.uin);
@@ -70,5 +73,7 @@ replace("const found = this.sql.byKey.get(key);",`if (this.localPrivacy) {
                 const found = this.sql.byKey.get(key);`);
 replace("const { file, keep, self: self2 } = mediaKey(this.findMedia(m.file) ?? void 0,",`if(this.localPrivacy) return m.file;
                 const { file, keep, self: self2 } = mediaKey(this.findMedia(m.file) ?? void 0,`);
-s+='\nimport {Privacy as LocalPrivacy,textOnly as localText,informational as localInfo,partialGroup as localPartial} from "./local-privacy.mjs";\n';
+}
+const privacyImport='import {Privacy as LocalPrivacy,textOnly as localText,informational as localInfo,partialGroup as localPartial} from "./local-privacy.mjs";';
+if(!s.includes(privacyImport)) s+='\n'+privacyImport+'\n';
 fs.writeFileSync(file,s);

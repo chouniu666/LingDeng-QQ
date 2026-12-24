@@ -1,7 +1,10 @@
 FROM neronet:2.3.2
 USER root
 COPY runtime /opt/slots/
-RUN groupadd -g 1001 qqsecond && useradd -u 1001 -g 1001 -M -d /second/home -s /bin/sh qqsecond \
+RUN if ! getent group qqsecond >/dev/null; then groupadd -g 1001 qqsecond; fi \
+ && if ! getent passwd qqsecond >/dev/null; then useradd -u 1001 -g 1001 -M -d /second/home -s /bin/sh qqsecond; fi \
+ && test "$(getent group qqsecond | cut -d: -f3)" = 1001 \
+ && test "$(id -u qqsecond)" = 1001 \
  && chmod 755 /opt/slots /opt/slots/*.sh && chmod 644 /opt/slots/*.mjs \
  && install -d -m 1777 /tmp/.X11-unix \
  && /opt/neronet/NeroNet/node --check /opt/slots/account.mjs
