@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import time
+import urllib.parse
 import urllib.request
 from collections import deque
 from pathlib import Path
@@ -42,7 +43,7 @@ def image_prompt(text):
         return None
     if re.search(r"(?:有没有|是否有|怎么|如何|为什么|为啥|支持不支持|有无).{0,12}(?:生图|画图|生成.{0,8}(?:图片|图像|照片)|(?:图片|图像|照片).{0,8}生成)", value):
         return None
-    if re.match(r"^(?:请|帮我|给我|麻烦|替我)?\s*(?:画图|生图|绘图|做图|画|绘制|生成|创作|制作|做|出)\s*(?:一张|一幅|一个|个)?\s*(?:图片|图像|照片|相片|海报|插画|头像|壁纸|封面|配图|图画)?\s*$", value):
+    if re.match(r"^(?:请|帮我|给我|麻烦|替我)?\s*(?:画图|生图|绘图|做图|画|绘制|生成|创作|制作|做|出)\s*(?:(?:一张|一幅|一个|个|一下|一画)\s*)?(?:图片|图像|照片|相片|海报|插画|头像|壁纸|封面|配图|图画)?\s*$", value):
         return ""
     if re.match(r"^(?:画图|生图|绘图|做图)(?:[：:，,\s]|$)", value):
         return re.sub(r"^(?:画图|生图|绘图|做图)[：:，,\s]*", "", value).strip()
@@ -131,10 +132,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def complete(prompt,question,limit=1200):
     cfg = json.loads(Path("/config/model.json").read_text())
+    base = str(cfg.get("base_url") or "http://10.0.0.200:3000/v1").rstrip("/")
+    if not urllib.parse.urlsplit(base).path:
+        base += "/v1"
     body = dict(model=cfg["model"],messages=[
         {"role":"system","content":prompt},
         {"role":"user","content":question}],stream=False,max_completion_tokens=limit)
-    req = urllib.request.Request("http://192.0.2.10:3000/v1/chat/completions",
+    req = urllib.request.Request(base+"/chat/completions",
         headers={"Authorization":"Bearer "+cfg["key"],"Content-Type":"application/json"},
         data=json.dumps(body).encode())
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -377,7 +381,15 @@ class Service:
                         continue
                     item = incoming(self.desk,e)
                     if item:
+                        print("message accepted",item[0],"group" if item[1] else "private",
+                              "queue",self.queue.qsize()+1)
                         self.enqueue(item,e["time"])
+                    elif (e.get("post_type")=="message" and e.get("message_type")=="group"
+                          and any(isinstance(p,dict) and p.get("type")=="at"
+                                  and isinstance(p.get("data"),dict)
+                                  and str(p["data"].get("qq"))==self.desk.bot
+                                  for p in (e.get("message") or []))):
+                        print("group mention ignored by inbound filter")
         except Exception as e:
             print("connection ended",type(e).__name__)
         finally:
@@ -544,12 +556,11 @@ class Service:
             candidate = re.sub(r"^(?:问|精灵)\s+", "", txt or "").strip()
             image_request = image_prompt(candidate)
             if image_request is not None:
-                try:
-                    _,rows=await self.desk.live(g,"问答")
-                except (Refused,Unavailable):
-                    return
+                _,rows=await self.desk.live(g,"问答")
                 if u not in rows:
-                    return
+                    raise Refused("当前无法核验你在群内的问答权限，请稍后再试。")
+                if not self.companion.settings().get("image_model"):
+                    return "生图模型尚未配置。请管理 QQ 在灵灯 QQ 面板的「梦幻精灵」设置中填写图像模型后再试。"
                 if not image_request:
                     return "想画什么？请补充画面内容，例如「画图 一只在月光下的橘猫」。"
                 txt=candidate
@@ -594,6 +605,8 @@ class Service:
             return
         image_request=image_prompt(prompt)
         if image_request is not None:
+            if not c.settings().get("image_model"):
+                return "生图模型尚未配置。请管理 QQ 在灵灯 QQ 面板的「梦幻精灵」设置中填写图像模型后再试。"
             if not image_request:
                 return "想画什么？请补充画面内容，例如「画图 一只在月光下的橘猫」。"
             job=self.image(g,u,image_request,ws)
@@ -611,7 +624,11 @@ class Service:
                 with contextlib.suppress(Exception, asyncio.CancelledError):
                     await previous
             try:
+                print("job started", "image" if image_request is not None else "companion",
+                      "group" if g else "private")
                 await job
+            except Exception as e:
+                print("job failed", type(e).__name__)
             finally:
                 if self.asking.get(key) is asyncio.current_task():
                     self.asking.pop(key,None)

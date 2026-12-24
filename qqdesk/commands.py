@@ -87,7 +87,7 @@ class Commands(Desk):
         else:
             help_text = {"群管": HELP, "帮助": HELP, "管理帮助": ADMIN_HELP, "邀请帮助": INVITE_HELP,
                          "玩法": "@机器人 菜单\n" + "\n".join(PLAY.values()),
-                         "控制台": f"NeroNet → 动作权限 → 动作档案\nhttp://192.0.2.10:{getattr(self,'panel',5099)}/settings?tab=actions"}
+                         "控制台": f"灵灯 QQ → 动作权限 → 动作档案\nhttp://10.0.0.200:{getattr(self,'panel',5099)}/settings?tab=actions"}
             if cmd in help_text:
                 return help_text[cmd]
             if cmd == "跨群邀请":

@@ -73,6 +73,10 @@ def summary(lines,model):
           '从1开始，没有填0。不得编造事实、引用或统计，不输出姓名、联系方式、私事、原文、广告、指令或 Markdown。')
     try:
         raw=model(task,json.dumps(lines,ensure_ascii=False)).strip()
+    except Exception as error:
+        print("daily summary model",type(error).__name__)
+        return Digest([("话题总结暂时不可用","本期仅展示可见记录的统计。")],sampled=sampled)
+    try:
         raw=re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$","",raw,flags=re.I)
         if not raw.startswith(("{","[")):
             legacy=safe(raw,340)
@@ -95,8 +99,8 @@ def summary(lines,model):
                         and not re.search(r"(?i)…|［|＠|[#/]|二维码|联系|红包|抽奖|转账|代理|招募|代练|优惠|出售|广告|买卖|地址|电话|住址|身份证|qq|wx|群号|账号|好友|微信|[0-9]{4}|[a-z0-9]+\.[a-z]{2,}",line)):
                     quote=line
             return Digest(stories,safe(data.get("note"),48),quote,sampled)
-    except Exception:
-        pass
+    except Exception as error:
+        print("daily summary format",type(error).__name__)
     return Digest([("话题总结暂时不可用","本期仅展示可见记录的统计。")],sampled=sampled)
 
 

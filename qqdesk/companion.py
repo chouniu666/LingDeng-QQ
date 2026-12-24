@@ -349,7 +349,7 @@ class Companion:
         with self.lock:
             cfg = json.loads(Path("/config/model.json").read_text())
             cfg.update(self.db.execute("SELECT k,v FROM settings"))
-        cfg.setdefault("base_url", "http://192.0.2.10:3000/v1")
+        cfg.setdefault("base_url", "http://10.0.0.200:3000/v1")
         return cfg
 
     def _connection(self, req, cfg):
@@ -416,7 +416,7 @@ class Companion:
 
     def settings(self):
         cfg = self._config()
-        return {"provider":cfg.get("provider", "局域网 OpenAI 兼容"), "base_url":cfg.get("base_url", "http://192.0.2.10:3000/v1"),
+        return {"provider":cfg.get("provider", "局域网 OpenAI 兼容"), "base_url":cfg.get("base_url", "http://10.0.0.200:3000/v1"),
                 "model":cfg.get("model", ""), "thinking":cfg.get("thinking", "medium"),
                 "image_model":cfg.get("image_model", ""), "audio_model":cfg.get("audio_model", ""), "tts_model":cfg.get("tts_model", ""),
                 "web":str(cfg.get("web", "1")).lower() not in ("0","false","off"),

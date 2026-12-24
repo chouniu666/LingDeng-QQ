@@ -5,6 +5,13 @@ function replace(a,b){
   if(s.split(a).length!==2) throw Error("Review NeroNet 2.3.2 hook: "+a.slice(0,52));
   s=s.replace(a,()=>b);
 }
+// The bundled runtime belongs to the upstream project. Check and announce
+// LingDeng-QQ releases under this fork's version instead of upstream updates.
+replace('version: "2.3.2"', 'version: "1.2.8"');
+replace("https://api.github.com/repos/RinkaSK/NeroNet/releases/latest",
+        "https://api.github.com/repos/chouniu666/LingDeng-QQ/releases/latest");
+replace("https://github.com/RinkaSK/NeroNet/releases",
+        "https://github.com/chouniu666/LingDeng-QQ/releases");
 const anchor='const images = new ImageCache({ dir: path64.join(home3, "data", "neronet-images")';
 replace(anchor,`const privacyRoot=path64.dirname(home3);
             const qqPrivacy=new LocalPrivacy(privacyRoot,privacyRoot==="/second"?"/control2":"/control",client.uin);

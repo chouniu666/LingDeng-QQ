@@ -45,7 +45,7 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
             "我想要一幅水彩画",
         ):
             self.assertIsNotNone(image_prompt(text), text)
-        for text in ("画一张", "画图", "生成一张", "生成一张图片"):
+        for text in ("画一张", "画图", "画一画", "生成一张", "生成一张图片"):
             self.assertEqual(image_prompt(text), "", text)
         for text in ("有没有生图功能", "如何生成图片", "看图"):
             self.assertIsNone(image_prompt(text), text)

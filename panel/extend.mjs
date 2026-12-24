@@ -39,7 +39,7 @@ function brand(source) {
   const lamp="/lingdeng/lingdeng.svg";
   const props={name:"灵灯 QQ",shortName:"灵灯",tagline:"机器人控制台",edition:"机器人控制台",
     title:"灵灯 QQ · 管理控制台",description:"账号连接、群管理与梦幻精灵",logo:lamp,logoDark:lamp,
-    favicon:lamp,faviconDark:lamp,accent:"#9b550e",revision:"灵灯 QQ  /  1.2.5  ·  非官方"};
+    favicon:lamp,faviconDark:lamp,accent:"#9b550e",revision:"灵灯 QQ  /  1.2.8"};
   const out=source.slice(0,start)+"D={..."+JSON.stringify(props)+","+source.slice(end);
   return out.replaceAll("/brand/neronet/login.webp","/lingdeng/moon.svg")
     .replace(/\/brand\/neronet\/[a-z]+\.webp/g,lamp)
@@ -57,7 +57,7 @@ function brand(source) {
     .replace("角色随页面切换，使用独立区域展示。","控制左上角的灯笼图标。")
     .replace("十一款页面角色","灵灯图案").replace("页面角色","灯笼与月色")
     .replace("Object.entries(He).map",'Object.entries({moon:{image:"/lingdeng/moon.svg",alt:"夜色中的灯笼",label:"登录页插画"},logo:{image:D.logo,alt:D.name,label:"灵灯 QQ"}}).map')
-    .replace("children:n.revision",'children:[n.revision,(0,p.jsx)("a",{href:"https://github.com/RinkaSK/NeroNet",target:"_blank",rel:"noopener noreferrer",children:"基于 NeroNet"})]');
+    .replace("children:n.revision",'children:[n.revision,(0,p.jsx)("a",{href:"https://github.com/chouniu666/LingDeng-QQ",target:"_blank",rel:"noopener noreferrer",children:"LingDeng-QQ 项目"})]');
 }
 write("/tmp/desk-index.js", brand(updated)+"\n"+accounts+"\n");
 

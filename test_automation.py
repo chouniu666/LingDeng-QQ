@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 import tempfile
 from pathlib import Path
@@ -28,6 +29,22 @@ class TestAutomation(unittest.IsolatedAsyncioTestCase):
 
     async def panel(self,op,**kw):
         return await self.d.console(dict(owner=OWNER,op=op,g=G,**kw))
+
+    def test_daily_completion_uses_configured_or_unraid_model_endpoint(self):
+        from qqdesk.service import complete
+        config={"key":"test-secret-key","model":"chat-model"}
+        with patch("qqdesk.service.Path.read_text",return_value=json.dumps(config)), \
+                patch("qqdesk.service.urllib.request.build_opener") as client:
+            response=client.return_value.open.return_value.__enter__.return_value
+            response.read.return_value=json.dumps({"choices":[{"message":{"content":"摘要"}}]}).encode()
+            self.assertEqual(complete("system","messages"),"摘要")
+            self.assertEqual(client.return_value.open.call_args.args[0].full_url,
+                             "http://10.0.0.200:3000/v1/chat/completions")
+            config["base_url"]="https://models.example/v1"
+            with patch("qqdesk.service.Path.read_text",return_value=json.dumps(config)):
+                complete("system","messages")
+            self.assertEqual(client.return_value.open.call_args.args[0].full_url,
+                             "https://models.example/v1/chat/completions")
 
     async def call(self,action,**kwargs):
         if action=="get_group_list":
@@ -358,3 +375,6 @@ class TestAutomation(unittest.IsolatedAsyncioTestCase):
         self.model.return_value='{"topics":[{"title":"安全","body":"注意"}],"quote":"伪造的群友原话"}'
         self.assertFalse(summary(["一条普通消息"],self.model).quote)
         self.assertTrue(summary(["文"*220]*120,self.model).sampled)
+        self.model.side_effect=TimeoutError()
+        fallback=summary(["群友讨论了活动"],self.model)
+        self.assertEqual(fallback.topics[0][0],"话题总结暂时不可用")

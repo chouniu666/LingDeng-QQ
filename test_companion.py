@@ -436,6 +436,19 @@ class SearchDispatchTests(unittest.IsolatedAsyncioTestCase):
         s.desk.command.assert_not_awaited()
         s.image.assert_awaited_once_with("123456","100003","月光下的橘猫",s.ws)
 
+    async def test_group_image_without_config_returns_visible_reason(self):
+        from unittest.mock import AsyncMock, MagicMock
+        from qqdesk.service import Service
+        s=object.__new__(Service)
+        s.desk=MagicMock(owner="100002")
+        s.desk.live=AsyncMock(return_value=({}, {"100003":{}}))
+        s.desk.command=AsyncMock()
+        s.companion=MagicMock()
+        s.companion.settings.return_value={"image_model":""}
+        reply=await Service.dispatch(s,object(),("message","123456","100003","画一画","1",[]))
+        self.assertIn("生图模型尚未配置",reply)
+        s.desk.command.assert_not_awaited()
+
     async def test_staff_review_requires_private_explicit_reply_and_live_permissions(self):
         from unittest.mock import AsyncMock
         from qqdesk.service import Service
