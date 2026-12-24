@@ -16,7 +16,7 @@ from .commands import Commands, send
 from .companion import Companion, PendingReview, check_input, WZYP_RISK, _without_urls
 from .search import SearchReply, intent
 from .harness import run as harness_run
-from .core import ACTIONS, FUN, Refused, Rejected, Unavailable
+from .core import Refused, Rejected, Unavailable
 
 GREETINGS = (
     "欢迎入群，给你留了个前排座！👋", "长安又多了一位少侠，欢迎呀！🏮",
@@ -42,6 +42,8 @@ def image_prompt(text):
         return None
     if re.search(r"(?:有没有|是否有|怎么|如何|为什么|为啥|支持不支持|有无).{0,12}(?:生图|画图|生成.{0,8}(?:图片|图像|照片)|(?:图片|图像|照片).{0,8}生成)", value):
         return None
+    if re.match(r"^(?:请|帮我|给我|麻烦|替我)?\s*(?:画图|生图|绘图|做图|画|绘制|生成|创作|制作|做|出)\s*(?:一张|一幅|一个|个)?\s*(?:图片|图像|照片|相片|海报|插画|头像|壁纸|封面|配图|图画)?\s*$", value):
+        return ""
     if re.match(r"^(?:画图|生图|绘图|做图)(?:[：:，,\s]|$)", value):
         return re.sub(r"^(?:画图|生图|绘图|做图)[：:，,\s]*", "", value).strip()
     image = r"(?:图片|图像|照片|相片|海报|插画|头像|壁纸|封面|配图|图画|画面|画|图)"
@@ -162,13 +164,15 @@ class Service:
             self.desk.share_budget("/state/ad-budget.db")
         self.auto=Automation(self,complete)
         self.lock = asyncio.Lock()
-        self.pending, self.last, self.asking = {}, {}, {}
+        self.pending, self.asking = {}, {}
         self.greeted = {}
         self.last_welcome = {}
         self.reviews = {}
         self.review_cooldown = {}
         self.seen = deque(maxlen=4096)
-        self.queue = asyncio.Queue(96)
+        # Keep every accepted @ mention in order. The worker and per-group job
+        # chains provide the backpressure without silently dropping questions.
+        self.queue = asyncio.Queue()
         self.online = 0
         self.desk.panel=5101 if secondary else 5099
 
@@ -403,14 +407,7 @@ class Service:
                 return
             self.greeted={k:t for k,t in self.greeted.items() if now-t<60}
             self.greeted[g,u]=now
-        elif g and u!=self.desk.owner:
-            if now-self.last.get((g,u),-100)<2 or now-self.last.get(g,-100)<0.6 or self.queue.qsize()>40:
-                return
-            if len(self.last)>4096:
-                self.last={k:t for k,t in self.last.items() if now-t<5}
-            self.last[(g,u)]=self.last[g]=now
-        if not self.queue.full():
-            self.queue.put_nowait((self.ws,stamp,item))
+        self.queue.put_nowait((self.ws,stamp,item))
 
     async def request_review(self, g, u, question):
         # Called under the service lock after a fresh permission check. No raw
@@ -467,7 +464,6 @@ class Service:
         return f"答复 {code} 已发回原群。"
 
     async def model(self,g,u,q,connection,media=(),search=False,voice=False):
-        key=g or "private:"+u
         owner=self.desk.owner
         review=False
         try:
@@ -520,7 +516,7 @@ class Service:
         except (Unavailable,Refused):
             pass
         finally:
-            self.asking.pop(key,None)
+            pass
 
     async def dispatch(self, ws, item):
         kind,g,u,txt,mid,*extra=item
@@ -543,12 +539,25 @@ class Service:
                     return await self.desk.command(g,u,txt)
                 txt=txt[1:]
         else:
-            if key in self.asking and (not txt or txt.split()[0] not in (*ACTIONS,*set(FUN).difference({"问"}),"确认","取消")):
-                return
-            result=await self.desk.command(g,u,txt or "请分析附件。")
-            if not isinstance(result,tuple):
-                return result
-            txt=result[1]
+            # Image requests must bypass the text-command path. That path
+            # reserves an AI quota slot before image intent is detected.
+            candidate = re.sub(r"^(?:问|精灵)\s+", "", txt or "").strip()
+            image_request = image_prompt(candidate)
+            if image_request is not None:
+                try:
+                    _,rows=await self.desk.live(g,"问答")
+                except (Refused,Unavailable):
+                    return
+                if u not in rows:
+                    return
+                if not image_request:
+                    return "想画什么？请补充画面内容，例如「画图 一只在月光下的橘猫」。"
+                txt=candidate
+            else:
+                result=await self.desk.command(g,u,txt or "请分析附件。")
+                if not isinstance(result,tuple):
+                    return result
+                txt=result[1]
         prompt=re.sub(r"^精灵(?:\s+|$)","",txt).strip()
         parts=prompt.split(maxsplit=1)
         action=parts[0] if parts else ""
@@ -583,8 +592,6 @@ class Service:
             if not g:
                 return await asyncio.to_thread(harness_run,arg or "状态")
             return
-        if key in self.asking:
-            return None if g else "还在想上一条，稍等我一下。"
         image_request=image_prompt(prompt)
         if image_request is not None:
             if not image_request:
@@ -597,7 +604,19 @@ class Service:
             job=self.model(g,u,q or "请分析附件。",ws,media,search=intent(q),voice=action=="语音")
         else:
             return "直接发消息就好。可以看图、听语音、画图、联网，也能查看记忆列表或忘记指定内容。"
-        self.asking[key]=asyncio.create_task(job)
+        previous=self.asking.get(key)
+
+        async def run_after_previous():
+            if previous:
+                with contextlib.suppress(Exception, asyncio.CancelledError):
+                    await previous
+            try:
+                await job
+            finally:
+                if self.asking.get(key) is asyncio.current_task():
+                    self.asking.pop(key,None)
+
+        self.asking[key]=asyncio.create_task(run_after_previous())
 
     async def worker(self):
         while True:
@@ -605,14 +624,14 @@ class Service:
             kind,g,u,*_=item
             try:
                 async with self.lock:
-                    if ws is not self.ws or time.time()-stamp>120 or (g and not self.desk.enabled(g)):
+                    if ws is not self.ws or (g and not self.desk.enabled(g)):
                         continue
                     try:
                         reply=await self.dispatch(ws,item)
-                    except (Refused,Unavailable) as e:
-                        if g:
-                            continue
-                        reply=str(e) or "未获取到有效回执，请检查 QQ 在线状态及权限。"
+                    except Refused as e:
+                        reply=str(e) or "请求未执行。"
+                    except Unavailable:
+                        reply="当前问答暂时不可用，请稍后重试。"
                     if reply and ws is self.ws and (self.desk.enabled(g) if g else u==self.desk.owner):
                         if g:
                             await self.desk.live(g)
@@ -639,10 +658,9 @@ class Service:
                 if self.ws is connection and (self.desk.enabled(g) if g else u==self.desk.owner):
                     await send(self.call,g,u,"生图服务暂时不可用，请稍后重试或检查图像模型配置。")
         finally:
-            self.asking.pop(g or "private:"+u,None)
+            pass
 
     async def image_edit(self,g,u,prompt,connection,media):
-        key=g or "private:"+u
         try:
             images=[]
             for item in media:
@@ -661,7 +679,7 @@ class Service:
         except Exception:
             pass
         finally:
-            self.asking.pop(key,None)
+            pass
 
 
 async def main():

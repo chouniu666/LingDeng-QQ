@@ -416,6 +416,26 @@ class SearchDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["type"] for item in message],["text","image"])
         self.assertEqual(message[1]["data"]["file"],"https://images.example.org/musk.jpg")
 
+    async def test_group_image_bypasses_ai_command_quota(self):
+        from unittest.mock import AsyncMock, MagicMock
+        from qqdesk.service import Service
+        import asyncio
+        s=object.__new__(Service)
+        s.desk=MagicMock(owner="100002")
+        s.desk.live=AsyncMock(return_value=({}, {"100003":{}}))
+        s.desk.command=AsyncMock()
+        s.companion=MagicMock()
+        s.companion.scope.return_value="group:123456:100003"
+        s.secondary=False
+        s.ws=object()
+        s.asking={}
+        s.lock=asyncio.Lock()
+        s.image=AsyncMock()
+        await Service.dispatch(s,s.ws,("message","123456","100003","画图 月光下的橘猫","1",[]))
+        await s.asking["123456"]
+        s.desk.command.assert_not_awaited()
+        s.image.assert_awaited_once_with("123456","100003","月光下的橘猫",s.ws)
+
     async def test_staff_review_requires_private_explicit_reply_and_live_permissions(self):
         from unittest.mock import AsyncMock
         from qqdesk.service import Service
@@ -480,6 +500,9 @@ class SearchDispatchTests(unittest.IsolatedAsyncioTestCase):
         s.desk.command = AsyncMock(return_value=("问",question))
         await Service.dispatch(s,object(),("message","123456789","100002",question,"1",[]))
         await s.asking["123456789"]
+        await Service.dispatch(s,object(),("message","123456789","100002",question,"2",[]))
+        await s.asking["123456789"]
+        self.assertEqual(s.model.await_count,2)
         self.assertTrue(s.model.await_args.kwargs["search"])
         self.assertEqual(s.model.await_args.args[2],question)
 

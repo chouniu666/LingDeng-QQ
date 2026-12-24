@@ -45,6 +45,8 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
             "我想要一幅水彩画",
         ):
             self.assertIsNotNone(image_prompt(text), text)
+        for text in ("画一张", "画图", "生成一张", "生成一张图片"):
+            self.assertEqual(image_prompt(text), "", text)
         for text in ("有没有生图功能", "如何生成图片", "看图"):
             self.assertIsNone(image_prompt(text), text)
 
@@ -116,8 +118,7 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
         self.assertIn("我选",await play("选择 一 二"))
         await self.panel("开关",feature="问答",value="开")
         self.assertEqual(await play("问 hi"),("ask","hi"))
-        with self.assertRaises(Refused):
-            await play("问 again")
+        self.assertEqual(await play("问 again"),("ask","again"))
         self.assertFalse(self.writes())
 
     async def test_grants_and_protected(self):

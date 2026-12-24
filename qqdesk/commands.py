@@ -283,7 +283,7 @@ class Commands(Desk):
         now = int(time.time())
         with self.db:
             self.db.execute("DELETE FROM quota WHERE ts<?",(now-86400,))
-            count, last = self.db.execute("SELECT count(*),max(CASE WHEN uid=? THEN ts END) FROM quota WHERE g=? AND day=?",
-                                          (u,g,today())).fetchone()
-            require(count<30 and now-(last or 0)>=60,"每群每天最多 30 次，每人每分钟 1 次。")
+            count = self.db.execute("SELECT count(*) FROM quota WHERE g=? AND day=?",
+                                    (g,today())).fetchone()[0]
+            require(count<30,"每群每天最多 30 次。")
             self.db.execute("INSERT INTO quota VALUES(?,?,?,?)",(g,today(),u,now))
