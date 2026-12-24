@@ -222,6 +222,10 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(incoming(self.d,dict(e,user_id=int(u),sender=dict(user_id=int(u)),message=parts)))
         e["message"]=[txt(" "),at,txt("\u00a0签到")]
         self.assertEqual(incoming(self.d,e)[1:4],(A,USER,"签到"))
+        quoted=[dict(type="reply",data=dict(id="123456")),at,txt(" 画一画")]
+        self.assertEqual(incoming(self.d,dict(e,message=quoted))[1:4],(A,USER,"画一画"))
+        quoted_after=[at,dict(type="reply",data=dict(id="123456")),txt(" 画一画")]
+        self.assertEqual(incoming(self.d,dict(e,message=quoted_after))[1:4],(A,USER,"画一画"))
         self.assertIsNone(await self.d.command(A,OWNER,"#签到"))
         self.assertNotIn("#",await self.d.command(A,OWNER,"菜单"))
         for changes in (dict(sender={}),dict(self_id=2),dict(user_id=int(OTHER)),dict(group_id=int(B)),

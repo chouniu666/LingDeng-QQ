@@ -39,7 +39,7 @@ function brand(source) {
   const lamp="/lingdeng/lingdeng.svg";
   const props={name:"灵灯 QQ",shortName:"灵灯",tagline:"机器人控制台",edition:"机器人控制台",
     title:"灵灯 QQ · 管理控制台",description:"账号连接、群管理与梦幻精灵",logo:lamp,logoDark:lamp,
-    favicon:lamp,faviconDark:lamp,accent:"#9b550e",revision:"灵灯 QQ  /  1.2.10"};
+    favicon:lamp,faviconDark:lamp,accent:"#9b550e",revision:"灵灯 QQ  /  1.2.11"};
   const out=source.slice(0,start)+"D={..."+JSON.stringify(props)+","+source.slice(end);
   return out.replaceAll("/brand/neronet/login.webp","/lingdeng/moon.svg")
     .replace(/\/brand\/neronet\/[a-z]+\.webp/g,lamp)

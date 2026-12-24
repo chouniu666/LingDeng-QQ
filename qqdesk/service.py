@@ -91,7 +91,12 @@ def incoming(desk, event):
     if not re.fullmatch("-?[0-9]{1,22}",mid) or not isinstance(parts,list) or len(parts)>32:
         return
     if g:
-        while parts and isinstance(parts[0],dict) and parts[0].get("type")=="text":
+        while parts and isinstance(parts[0],dict) and parts[0].get("type") in ("reply", "text"):
+            if parts[0].get("type")=="reply":
+                if not isinstance(parts[0].get("data"),dict):
+                    return
+                parts=parts[1:]
+                continue
             data=parts[0].get("data")
             if not isinstance(data,dict) or not isinstance(data.get("text"),str) or data["text"].strip():
                 return
@@ -116,6 +121,8 @@ def incoming(desk, event):
             if len(media) >= 4:
                 return
             media.append({"type": item["type"], "data": {k:data[k] for k in ("url","file","id","format","md5") if isinstance(data.get(k),(str,int))}})
+        elif item.get("type")=="reply":
+            continue
         else:
             return
     text = text.strip()

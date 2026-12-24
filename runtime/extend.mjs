@@ -12,9 +12,10 @@ function replaceAll(a,b){
 }
 // The bundled runtime belongs to the upstream project. Check and announce
 // LingDeng-QQ releases under this fork's version instead of upstream updates.
-replace('version: "2.3.2"', 'version: "1.2.10"');
-replace('version: "1.2.8"', 'version: "1.2.10"');
-replace('version: "1.2.9"', 'version: "1.2.10"');
+replace('version: "2.3.2"', 'version: "1.2.11"');
+replace('version: "1.2.8"', 'version: "1.2.11"');
+replace('version: "1.2.9"', 'version: "1.2.11"');
+replace('version: "1.2.10"', 'version: "1.2.11"');
 replace("https://api.github.com/repos/RinkaSK/NeroNet/releases/latest",
         "https://api.github.com/repos/chouniu666/LingDeng-QQ/releases/latest");
 replaceAll("https://github.com/RinkaSK/NeroNet/releases",
