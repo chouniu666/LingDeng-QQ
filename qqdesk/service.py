@@ -14,7 +14,7 @@ from .automation import Automation
 from .accounts import account, registry, PrivateAccounts, SECOND
 from .commands import Commands, send
 from .companion import Companion, PendingReview, check_input, WZYP_RISK, _without_urls
-from .search import intent
+from .search import SearchReply, intent
 from .harness import run as harness_run
 from .core import ACTIONS, FUN, Refused, Rejected, Unavailable
 
@@ -484,6 +484,7 @@ class Service:
                         prepared.extend(await asyncio.to_thread(self.companion.convert_media,item))
                 scope=self.companion.scope(g,u)
                 answer=await asyncio.to_thread(self.companion.complete,scope,q,prepared,search)
+                search_images=list(answer.images) if isinstance(answer,SearchReply) else []
                 review=isinstance(answer,PendingReview) and not media and not voice
                 if review:
                     reply=str(answer)
@@ -491,7 +492,13 @@ class Service:
                     audio=await asyncio.to_thread(self.companion.speech,answer)
                     reply=[{"type":"text","data":{"text":answer}},{"type":"record","data":{"file":audio}}]
                 else:
-                    reply=await asyncio.to_thread(self.companion.decorate,scope,q,answer)
+                    reply=await asyncio.to_thread(self.companion.decorate,scope,q,str(answer))
+                    if search_images:
+                        parts=reply if isinstance(reply,list) else [{"type":"text","data":{"text":reply}}]
+                        reply=parts+[
+                            {"type":"image","data":{"file":image}}
+                            for image in search_images
+                        ]
             except Refused as e:
                 reply=str(e)
             except Exception as e:

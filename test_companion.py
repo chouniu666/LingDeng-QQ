@@ -372,8 +372,50 @@ class WebSearchTests(unittest.TestCase):
             self.assertIn("https://www.python.org/",answer)
             self.assertNotIn("rut=",answer)
 
+    def test_optional_image_search_stays_best_effort(self):
+        from qqdesk.search import Evidence, SearchReply, image_results
+        fixture = json.dumps({"results":[{
+            "title":"马斯克最新新闻配图",
+            "img_src":"https://images.example.org/musk.jpg",
+            "thumbnail_src":"https://images.example.org/musk-thumb.jpg"
+        }]},ensure_ascii=False)
+        with patch("qqdesk.search.read",return_value=fixture):
+            images=image_results("马斯克最新新闻")
+        self.assertEqual(images,["https://images.example.org/musk.jpg"])
+        reply=Evidence([
+            ("检索","马斯克最新新闻","公开摘要","https://example.org/news")
+        ],images=images).finish("马斯克发布了新消息。")
+        self.assertIsInstance(reply,SearchReply)
+        self.assertIn("马斯克发布了新消息",reply)
+        self.assertEqual(reply.images,tuple(images))
+
 
 class SearchDispatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_appends_optional_search_image(self):
+        from unittest.mock import AsyncMock, MagicMock
+        from qqdesk.search import SearchReply
+        from qqdesk.service import Service
+        import asyncio
+        s=object.__new__(Service)
+        s.desk=MagicMock(owner="100002")
+        s.desk.enabled.return_value=True
+        s.desk.live=AsyncMock(return_value=({}, {"100003":{}}))
+        s.companion=MagicMock()
+        s.companion.scope.return_value="group:123456:100003"
+        s.companion.complete.return_value=SearchReply("马斯克最新新闻摘要",["https://images.example.org/musk.jpg"])
+        s.companion.decorate.return_value="马斯克最新新闻摘要"
+        s.secondary=False
+        s.ws=object()
+        s.asking={}
+        s.reviews={}
+        s.review_cooldown={}
+        s.lock=asyncio.Lock()
+        s.call=AsyncMock()
+        await s.model("123456","100003","联网搜索马斯克最新新闻",s.ws,search=True)
+        message=s.call.await_args.kwargs["message"]
+        self.assertEqual([item["type"] for item in message],["text","image"])
+        self.assertEqual(message[1]["data"]["file"],"https://images.example.org/musk.jpg")
+
     async def test_staff_review_requires_private_explicit_reply_and_live_permissions(self):
         from unittest.mock import AsyncMock
         from qqdesk.service import Service

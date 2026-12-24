@@ -1,7 +1,8 @@
 """Public search for a single QQ question. Only fixed providers are contacted."""
 import html
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
+import os
 import re
 import urllib.parse
 import urllib.request
@@ -19,6 +20,7 @@ RECENT = re.compile(r"(?:最近|最新|今天|这周|本周|上周|昨日|昨天
 GAME = re.compile(r"梦幻西游|梦幻端游|梦幻电脑版|官服|梦幻(?:最近|最新|维护|更新)")
 OFFLINE = re.compile(r"(?:无需|不用|别|不要|禁止|不许|不必|不想|不需要|不可|不准|不)(?:再|去|给我|帮我)?(?:联网|上网|搜索|搜|查)")
 BLOCK = re.compile(r"(?i)群号|群成员|群友|本群|群里|聊天记录|群聊|私聊|我的记忆|笔记|我的群|我加入|我加了|我的好友|管理\s*qq|qq\s*号|微信|邮箱|api[ _-]?key|bearer|cookie|(?:\d{1,3}\.){3}\d{1,3}|(?:\d[\s-]*){7}|[a-z0-9_-]{32,}|[\r\n＠]")
+SEARXNG_URL = os.environ.get("LINGDENG_SEARXNG_URL", "http://10.0.0.200:8080/search").rstrip("/")
 
 def intent(text):
     if re.match(r"^(?:你)?(?:能|可以|会)?联网(?:搜索)?(?:了)?[吗么呢？?]",text):
@@ -47,6 +49,7 @@ def keywords(text):
 class Evidence:
     rows: list
     missing: str = ""
+    images: list = field(default_factory=list)
 
     def instructions(self):
         return ("北京时间 " + datetime.now(CST).strftime("%Y-%m-%d") +
@@ -67,7 +70,16 @@ class Evidence:
         if len(body)>420:
             body = body[:419]+"…"
         refs = [f"{kind} · {title[:36]}\n{url}" for kind,title,_,url in self.rows]
-        return "\n".join(x for x in [body,self.missing,*refs] if x).replace("[CQ:", "［CQ:")
+        return SearchReply("\n".join(x for x in [body,self.missing,*refs] if x).replace("[CQ:", "［CQ:"), self.images)
+
+
+class SearchReply(str):
+    """Text reply with optional image URLs from the same public search."""
+
+    def __new__(cls, text, images=()):
+        value = super().__new__(cls, text)
+        value.images = tuple(images)
+        return value
 
 
 def read(url):
@@ -81,12 +93,46 @@ def searx(query, engines=""):
     if engines:
         params["engines"] = engines
     params = urllib.parse.urlencode(params)
-    data = json.loads(read("http://192.0.2.10:8080/search?"+params))
+    data = json.loads(read(SEARXNG_URL+"?"+params))
     if not isinstance(data,dict) or not isinstance(data.get("results"),list):
         raise ValueError("format")
     for row in data["results"][:15]:
         if isinstance(row,dict):
             yield row.get("title"),row.get("content") or "",row.get("url"),row.get("publishedDate") or ""
+
+
+def image_results(query):
+    """Best-effort image search. A text answer must still work when this fails."""
+    params = urllib.parse.urlencode({
+        "q": query,
+        "categories": "images",
+        "format": "json",
+        "language": "zh-CN",
+        "safesearch": "1",
+    })
+    try:
+        data = json.loads(read(SEARXNG_URL+"?"+params))
+    except Exception as exc:
+        print("search images",type(exc).__name__)
+        return []
+    if not isinstance(data,dict) or not isinstance(data.get("results"),list):
+        return []
+    found=[]
+    seen=set()
+    for row in data["results"][:12]:
+        if not isinstance(row,dict):
+            continue
+        image=row.get("img_src") or row.get("thumbnail_src")
+        if not public_url(image) or image in seen:
+            continue
+        title=plain(row.get("title") or row.get("source") or "")[:160]
+        if not title:
+            continue
+        seen.add(image)
+        found.append(image)
+        if len(found)>=1:
+            break
+    return found
 
 
 def chinese(query):
@@ -192,7 +238,7 @@ def retrieve(text):
         rows,failed = results(query)
         if not rows:
             raise Refused("搜索服务暂时连不上，过会儿再试吧。" if failed else "这次没搜到相关网页，换几个关键词试试？")
-        return Evidence(rows)
+        return Evidence(rows, images=image_results(query))
 
     rows = []
     missing = []
