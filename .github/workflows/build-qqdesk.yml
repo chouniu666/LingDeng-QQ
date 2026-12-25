@@ -1,0 +1,44 @@
+name: Build and publish QQ desk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "qqdesk/**"
+      - "qqdesk/Dockerfile"
+      - "build-qqdesk.sh"
+      - ".github/workflows/build-qqdesk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qqdesk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Prepare the verified runtime base
+        run: |
+          docker pull docker.io/chouniu666666/lingdeng-qq:runtime-unofficial-1.2.11-d94cc14
+          docker tag docker.io/chouniu666666/lingdeng-qq:runtime-unofficial-1.2.11-d94cc14 neronet:2.3.2
+          mkdir -p .qqdeps
+          ws_url=$(curl --fail --retry 3 -sSL https://pypi.org/pypi/websockets/15.0.1/json | jq -er '.urls[] | select(.filename=="websockets-15.0.1-py3-none-any.whl") | .url')
+          pi_url=$(curl --fail --retry 3 -sSL https://pypi.org/pypi/pillow/13.0.0/json | jq -er '.urls[] | select(.filename=="pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl") | .url')
+          curl --fail --location --retry 3 --output .qqdeps/websockets-15.0.1-py3-none-any.whl "$ws_url"
+          curl --fail --location --retry 3 --output .qqdeps/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl "$pi_url"
+          echo 'f7a866fbc1e97b5c617ee4116daaa09b722101d4a3c170c787450ba409f9736f  .qqdeps/websockets-15.0.1-py3-none-any.whl' | sha256sum -c -
+          echo '5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582  .qqdeps/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl' | sha256sum -c -
+          cp .qqdeps/*.whl .
+      - name: Build and publish
+        env:
+          IMAGE: docker.io/chouniu666666/lingdeng-qq:qqdesk-unofficial-1.2.11-${{ github.sha }}
+        run: |
+          docker build --pull=false -t "$IMAGE" -f qqdesk/Dockerfile .
+          docker push "$IMAGE"
