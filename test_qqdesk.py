@@ -41,6 +41,8 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
             "https://private.example/v1/chat/completions",401,"unauthorized",{},None)))
         self.assertIn("限流",model_failure(urllib.error.HTTPError(
             "https://private.example/v1/chat/completions",429,"limited",{},None)))
+        self.assertIn("HTTP 503",model_failure(urllib.error.HTTPError(
+            "https://private.example/v1/chat/completions",503,"upstream",{},None)))
         self.assertIn("连接不上",model_failure(TimeoutError()))
         self.assertIn("对话模型",model_failure(Unavailable()))
 

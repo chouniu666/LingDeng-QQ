@@ -374,10 +374,17 @@ class Companion:
         cfg, base = self._api()
         req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={
             "Authorization": "Bearer " + cfg["key"], "Content-Type": "application/json"})
-        with urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect()).open(req, timeout=timeout) as r:
-            raw=r.read(limit+1)
-            if len(raw)>limit: raise Unavailable()
-            return json.loads(raw)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect())
+        for attempt in range(3):
+            try:
+                with opener.open(req, timeout=timeout) as r:
+                    raw=r.read(limit+1)
+                    if len(raw)>limit: raise Unavailable()
+                    return json.loads(raw)
+            except urllib.error.HTTPError as error:
+                if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                    raise
+                time.sleep(0.5 * (attempt + 1))
 
     def _url(self, url, timeout=45):
         parsed = urllib.parse.urlsplit(url)

@@ -37,7 +37,7 @@ def model_failure(error):
         if status == 429:
             return "模型服务当前限流或额度不足，请稍后重试或检查服务额度。"
         if status >= 500:
-            return "模型服务暂时异常，请稍后重试。"
+            return f"模型服务暂时异常（HTTP {status}），已自动重试；请检查上游服务状态。"
         return f"模型服务返回 HTTP {status}，请检查 API 地址和模型配置。"
     if isinstance(error, (TimeoutError, urllib.error.URLError, ConnectionError)):
         return "暂时连接不上模型服务，请检查服务状态和网络后重试。"
