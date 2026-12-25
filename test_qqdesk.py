@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 from qqdesk.commands import Commands, Refused, Unavailable
-from qqdesk.service import image_prompt, incoming
+from qqdesk.service import image_prompt, incoming, model_failure
 
 BOT, OWNER, A, B, USER, OTHER = ("100001","100002","200001","200002","300001","300002")
 CFG={"owner":OWNER, "bot":BOT}
@@ -34,6 +34,15 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
 
     def writes(self):
         return [c for c in self.api.await_args_list if c.args[0].startswith(("send_","set_"))]
+
+    def test_model_failure_messages_are_actionable_and_secret_safe(self):
+        import urllib.error
+        self.assertIn("API 密钥",model_failure(urllib.error.HTTPError(
+            "https://private.example/v1/chat/completions",401,"unauthorized",{},None)))
+        self.assertIn("限流",model_failure(urllib.error.HTTPError(
+            "https://private.example/v1/chat/completions",429,"limited",{},None)))
+        self.assertIn("连接不上",model_failure(TimeoutError()))
+        self.assertIn("对话模型",model_failure(Unavailable()))
 
     def test_image_prompt_routing(self):
         for text in (

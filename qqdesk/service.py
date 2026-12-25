@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import deque
@@ -25,6 +26,24 @@ GREETINGS = (
     "欢迎欢迎，祝你今天挖宝出好货！🍀", "有缘同游三界，来打个招呼吧～🌙",
     "新伙伴你好呀，聊游戏还是唠家常都行 😄", "给新朋友递个包子，路上辛苦啦！🥟",
 )
+
+
+def model_failure(error):
+    """Return a safe, actionable reply without exposing endpoint credentials."""
+    if isinstance(error, urllib.error.HTTPError):
+        status = error.code
+        if status in (401, 403):
+            return "模型服务拒绝了请求，请检查灵灯 QQ 面板中的 API 密钥和模型权限。"
+        if status == 429:
+            return "模型服务当前限流或额度不足，请稍后重试或检查服务额度。"
+        if status >= 500:
+            return "模型服务暂时异常，请稍后重试。"
+        return f"模型服务返回 HTTP {status}，请检查 API 地址和模型配置。"
+    if isinstance(error, (TimeoutError, urllib.error.URLError, ConnectionError)):
+        return "暂时连接不上模型服务，请检查服务状态和网络后重试。"
+    if isinstance(error, Unavailable):
+        return "问答模型暂不可用，请检查灵灯 QQ 面板中的对话模型、API 地址和密钥。"
+    return "问答暂时失败，请稍后重试；管理者可查看机器人日志中的 companion response 记录。"
 
 
 def welcome(template, previous=None):
@@ -517,8 +536,9 @@ class Service:
             except Refused as e:
                 reply=str(e)
             except Exception as e:
-                print("companion response",type(e).__name__)
-                reply="当前问答不可用，请稍后再试。"
+                status = e.code if isinstance(e, urllib.error.HTTPError) else ""
+                print("companion response",type(e).__name__,status)
+                reply=model_failure(e)
             async with self.lock:
                 if self.ws is connection:
                     allowed=u==self.desk.owner
