@@ -43,6 +43,14 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
             "https://private.example/v1/chat/completions",429,"limited",{},None)))
         self.assertIn("HTTP 503",model_failure(urllib.error.HTTPError(
             "https://private.example/v1/chat/completions",503,"upstream",{},None)))
+        import io
+        overload = urllib.error.HTTPError(
+            "https://private.example/v1/chat/completions",503,"upstream",{},
+            io.BytesIO(b'{"error":{"message":"system cpu overloaded","code":"system_cpu_overloaded"}}'))
+        self.assertIn("CPU 过载",model_failure(overload))
+        self.assertIn("10.0.0.200:3000",model_failure(urllib.error.HTTPError(
+            "https://private.example/v1/chat/completions",503,"upstream",{},
+            io.BytesIO(b'{"error":{"code":"system_cpu_overloaded"}}'))))
         self.assertIn("连接不上",model_failure(TimeoutError()))
         self.assertIn("对话模型",model_failure(Unavailable()))
 

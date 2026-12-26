@@ -37,6 +37,17 @@ def model_failure(error):
         if status == 429:
             return "模型服务当前限流或额度不足，请稍后重试或检查服务额度。"
         if status >= 500:
+            # OpenAI-compatible gateways often return a structured error body.
+            # Only interpret known machine-readable codes here. Do not echo
+            # arbitrary upstream text, which could contain private data.
+            try:
+                payload = json.loads(error.read(16_384).decode("utf-8", "replace"))
+                detail = payload.get("error", {}) if isinstance(payload, dict) else {}
+                code = detail.get("code") if isinstance(detail, dict) else None
+            except (OSError, ValueError, AttributeError):
+                code = None
+            if code == "system_cpu_overloaded":
+                return "模型服务主机当前 CPU 过载，暂时拒绝生成。请等负载下降后重试，或检查 10.0.0.200:3000 所在服务的 CPU 占用。"
             return f"模型服务暂时异常（HTTP {status}），已自动重试；请检查上游服务状态。"
         return f"模型服务返回 HTTP {status}，请检查 API 地址和模型配置。"
     if isinstance(error, (TimeoutError, urllib.error.URLError, ConnectionError)):
