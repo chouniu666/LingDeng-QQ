@@ -245,17 +245,31 @@ class CompanionTests(unittest.TestCase):
                 c.close()
 
     def test_responses_protocol_routes_to_responses_and_normalizes_text(self):
+        import sys
+        import types
+        from unittest.mock import Mock
         c = Companion(None, ":memory:")
         self.addCleanup(c.close)
+        connect = Mock()
+        websocket = connect.return_value.__enter__.return_value
+        websocket.recv.return_value = json.dumps({
+            "type": "response.completed",
+            "response": {"output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}]},
+        })
+        ws_client = types.ModuleType("websockets.sync.client")
+        ws_client.connect = connect
+        ws_sync = types.ModuleType("websockets.sync")
+        ws_sync.client = ws_client
+        ws_exceptions = types.ModuleType("websockets.exceptions")
+        ws_exceptions.InvalidStatus = type("InvalidStatus", (Exception,), {})
+        ws_root = types.ModuleType("websockets")
+        ws_root.sync = ws_sync
         with patch.object(c, "_config", return_value={
                 "base_url": "https://api.pirten.com/v1", "key": "test-secret",
                 "model": "gpt-6.3-astra", "api_protocol": "responses"}), \
-             patch("websockets.sync.client.connect") as connect:
-            websocket = connect.return_value.__enter__.return_value
-            websocket.recv.return_value = json.dumps({
-                "type": "response.completed",
-                "response": {"output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}]},
-            })
+             patch.dict(sys.modules, {"websockets": ws_root, "websockets.sync": ws_sync,
+                                     "websockets.sync.client": ws_client,
+                                     "websockets.exceptions": ws_exceptions}):
             result = c._request("/chat/completions", {
                 "model": "gpt-6.3-astra",
                 "messages": [{"role": "user", "content": "只回复 OK"}],
