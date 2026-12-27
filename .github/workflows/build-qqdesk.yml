@@ -28,8 +28,12 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Prepare the verified runtime base
         run: |
-          docker pull docker.io/chouniu666666/lingdeng-qq:runtime-unofficial-1.2.11-d94cc14
-          docker tag docker.io/chouniu666666/lingdeng-qq:runtime-unofficial-1.2.11-d94cc14 neronet:2.3.2
+          runtime_immutable=docker.io/chouniu666666/lingdeng-qq:runtime-unofficial-1.2.11-d94cc14
+          runtime_stable=docker.io/chouniu666666/lingdeng-qq:runtime-unofficial-1.2.11
+          docker pull "$runtime_immutable"
+          docker tag "$runtime_immutable" neronet:2.3.2
+          docker tag "$runtime_immutable" "$runtime_stable"
+          docker push "$runtime_stable"
           mkdir -p .qqdeps
           ws_url=$(curl --fail --retry 3 -sSL https://pypi.org/pypi/websockets/15.0.1/json | jq -er '.urls[] | select(.filename=="websockets-15.0.1-py3-none-any.whl") | .url')
           pi_url=$(curl --fail --retry 3 -sSL https://pypi.org/pypi/pillow/13.0.0/json | jq -er '.urls[] | select(.filename=="pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl") | .url')
@@ -42,7 +46,15 @@ jobs:
         env:
           SHA: ${{ github.sha }}
         run: |
-          docker build --pull=false -t "docker.io/chouniu666666/lingdeng-qq:qqdesk-unofficial-1.2.11-$SHA" -f qqdesk/Dockerfile .
-          docker push "docker.io/chouniu666666/lingdeng-qq:qqdesk-unofficial-1.2.11-$SHA"
-          docker build --pull=false -t "docker.io/chouniu666666/lingdeng-qq:panel-unofficial-1.2.11-${SHA:0:7}" -f panel/Dockerfile .
-          docker push "docker.io/chouniu666666/lingdeng-qq:panel-unofficial-1.2.11-${SHA:0:7}"
+          repo=docker.io/chouniu666666/lingdeng-qq
+          qqdesk_immutable="$repo:qqdesk-unofficial-1.2.11-$SHA"
+          qqdesk_stable="$repo:qqdesk-unofficial-1.2.11"
+          panel_immutable="$repo:panel-unofficial-1.2.11-${SHA:0:7}"
+          panel_stable="$repo:panel-unofficial-1.2.11"
+
+          docker build --pull=false -t "$qqdesk_immutable" -t "$qqdesk_stable" -f qqdesk/Dockerfile .
+          docker push "$qqdesk_immutable"
+          docker push "$qqdesk_stable"
+          docker build --pull=false -t "$panel_immutable" -t "$panel_stable" -f panel/Dockerfile .
+          docker push "$panel_immutable"
+          docker push "$panel_stable"

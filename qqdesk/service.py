@@ -59,6 +59,16 @@ def model_failure(error):
     return "问答暂时失败，请稍后重试；管理者可查看机器人日志中的 companion response 记录。"
 
 
+def companion_error_log_detail(error):
+    """Expose only stable, non-secret Responses protocol error codes in logs."""
+    if not isinstance(error, RuntimeError):
+        return ""
+    message = str(error)
+    if re.fullmatch(r"Responses WebSocket (?:error|failed)(?:: [A-Za-z0-9_.-]{1,80})?", message):
+        return message
+    return ""
+
+
 def welcome(template, previous=None):
     choices = [s.strip() for s in re.split("[|｜]", template or "") if s.strip()]
     if not choices:
@@ -550,7 +560,8 @@ class Service:
                 reply=str(e)
             except Exception as e:
                 status = e.code if isinstance(e, urllib.error.HTTPError) else ""
-                print("companion response",type(e).__name__,status)
+                detail = companion_error_log_detail(e)
+                print("companion response",type(e).__name__,status,detail)
                 reply=model_failure(e)
             async with self.lock:
                 if self.ws is connection:

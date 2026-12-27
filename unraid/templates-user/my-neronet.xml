@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>neronet</Name>
+  <Repository>chouniu666666/lingdeng-qq:runtime-unofficial-1.2.11</Repository>
+  <Registry>https://hub.docker.com/r/chouniu666666/lingdeng-qq</Registry>
+  <Network>custom:neronet_private</Network>
+  <MyIP>172.23.0.2</MyIP>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/chouniu666/LingDeng-QQ/issues</Support>
+  <Project>https://github.com/chouniu666/LingDeng-QQ</Project>
+  <Overview>NeroNet and QQ runtime for LingDeng QQ. Retains the existing per-account appdata mounts and caps the container at 1 GiB RAM.</Overview>
+  <Category>Network:Other</Category>
+  <WebUI></WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/chouniu666/LingDeng-QQ/main/unraid/templates-user/my-neronet.xml</TemplateURL>
+  <Icon></Icon>
+  <ExtraParams>--init --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --cap-add=KILL --security-opt=no-new-privileges --memory=1g --shm-size=1g --stop-timeout=90</ExtraParams>
+  <PostArgs></PostArgs>
+  <CPUset></CPUset>
+  <DateInstalled></DateInstalled>
+  <DonateText></DonateText>
+  <DonateLink></DonateLink>
+  <Requires></Requires>
+  <Config Name="Timezone" Target="TZ" Default="Asia/Shanghai" Mode="" Description="Container timezone" Type="Variable" Display="always" Required="true" Mask="false">Asia/Shanghai</Config>
+  <Config Name="Disable VNC" Target="NERONET_VNC" Default="0" Mode="" Description="Keep browser and screenshot helpers disabled" Type="Variable" Display="always" Required="true" Mask="false">0</Config>
+  <Config Name="Primary QQ data" Target="/data" Default="" Mode="rw" Description="Primary QQ login and runtime data" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/data</Config>
+  <Config Name="Primary control" Target="/control" Default="" Mode="rw" Description="Primary QQ control files" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/control</Config>
+  <Config Name="Secondary QQ data" Target="/second" Default="" Mode="rw" Description="Secondary QQ profile data" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/secondary/data</Config>
+  <Config Name="Secondary control" Target="/control2" Default="" Mode="rw" Description="Secondary QQ control files" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/secondary/control</Config>
+</Container>

@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>qqdesk-panel</Name>
+  <Repository>chouniu666666/lingdeng-qq:panel-unofficial-1.2.11</Repository>
+  <Registry>https://hub.docker.com/r/chouniu666666/lingdeng-qq</Registry>
+  <Network>custom:neronet_private</Network>
+  <MyIP>172.23.0.4</MyIP>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/chouniu666/LingDeng-QQ/issues</Support>
+  <Project>https://github.com/chouniu666/LingDeng-QQ</Project>
+  <Overview>LingDeng QQ control panel. Opens the main panel on host port 5099 and the secondary panel on host port 5101.</Overview>
+  <Category>Network:Web</Category>
+  <WebUI>http://[IP]:[PORT:5099]</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/chouniu666/LingDeng-QQ/main/unraid/templates-user/my-qqdesk-panel.xml</TemplateURL>
+  <Icon></Icon>
+  <ExtraParams>--user=1000:1000 --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp:uid=1000,gid=1000,mode=700</ExtraParams>
+  <PostArgs></PostArgs>
+  <CPUset></CPUset>
+  <DateInstalled></DateInstalled>
+  <DonateText></DonateText>
+  <DonateLink></DonateLink>
+  <Requires></Requires>
+  <Config Name="Timezone" Target="TZ" Default="Asia/Shanghai" Mode="" Description="Container timezone" Type="Variable" Display="always" Required="true" Mask="false">Asia/Shanghai</Config>
+  <Config Name="Panel Port" Target="5099" Default="5099" Mode="tcp" Description="Main control panel" Type="Port" Display="always" Required="true" Mask="false">5099</Config>
+  <Config Name="Secondary Panel Port" Target="5101" Default="5101" Mode="tcp" Description="Secondary QQ control panel" Type="Port" Display="always" Required="true" Mask="false">5101</Config>
+</Container>

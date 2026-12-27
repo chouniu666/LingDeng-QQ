@@ -28,6 +28,23 @@ jobs:
           bash -n runtime/worker.sh
           bash -n secondary.sh
           bash -n normalize-actions.sh
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          expected = {
+              "my-neronet.xml": ("neronet", "runtime-unofficial-1.2.11", "172.23.0.2"),
+              "my-qqdesk.xml": ("qqdesk", "qqdesk-unofficial-1.2.11", "172.23.0.3"),
+              "my-qqdesk-panel.xml": ("qqdesk-panel", "panel-unofficial-1.2.11", "172.23.0.4"),
+          }
+          root = Path("unraid/templates-user")
+          for filename, (name, image_tag, ip) in expected.items():
+              container = ET.parse(root / filename).getroot()
+              assert container.findtext("Name") == name
+              assert container.findtext("Repository").endswith(":" + image_tag)
+              assert container.findtext("Network") == "custom:neronet_private"
+              assert container.findtext("MyIP") == ip
+          PY
           node test_panel.js
           node test_overview.js
           node test_runtime.mjs

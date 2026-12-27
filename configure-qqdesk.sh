@@ -4,7 +4,6 @@ set -euo pipefail
 umask 077
 D=/mnt/user/appdata/neronet
 H=/mnt/user/appdata/hermes/clean/data
-P=/boot/config/plugins/compose.manager/projects/neronet
 C="$D/qqdesk/config"
 I="$C/identity.json"
 L="$H/neronet-local.json"
@@ -14,13 +13,12 @@ Q="$D/data/bot/config/onebot_$bot.json"
 R="$D/data/bot/config/neronet-actions.json"
 test -f "$Q"
 test -f "$R"
-test -f "$P/docker-compose.yml"
 jq -e '[.networks.wsClients[] | select(.name=="hermes" and .enabled)] | length==1' "$Q" >/dev/null
-docker image inspect local/qqdesk:1 local/qqdesk-panel:2.3.2 >/dev/null
-docker compose -f docker-compose.yml config --quiet
 backup=$(mktemp -d "$D/.pre-qqdesk-XXXXXXXX")
 echo "backup=$backup"
-cp -a "$Q" "$R" "$P/docker-compose.yml" "$H/plugins/neronet" "$backup/"
+for file in "$Q" "$R" "$I" "$C/model.json"; do
+  if [[ -f "$file" ]]; then cp -a -- "$file" "$backup/"; fi
+done
 install -d -o 1000 -g 1000 -m 700 "$C" "$D/qqdesk/state"
 if [[ ! -f "$I" ]]; then
   [[ ! -e "$H/qqdesk-local.key" ]]
@@ -70,4 +68,3 @@ if [[ ! -e "$D/control/registry.json" ]]; then
   chown 1000:1000 "$D/control/registry.json.new"
   mv "$D/control/registry.json.new" "$D/control/registry.json"
 fi
-install -m 600 docker-compose.yml "$P/docker-compose.yml"

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 from qqdesk.commands import Commands, Refused, Unavailable
-from qqdesk.service import image_prompt, incoming, model_failure
+from qqdesk.service import companion_error_log_detail, image_prompt, incoming, model_failure
 
 BOT, OWNER, A, B, USER, OTHER = ("100001","100002","200001","200002","300001","300002")
 CFG={"owner":OWNER, "bot":BOT}
@@ -55,6 +55,14 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
             io.BytesIO(b'{"error":{"code":"system_cpu_overloaded"}}'))))
         self.assertIn("连接不上",model_failure(TimeoutError()))
         self.assertIn("对话模型",model_failure(Unavailable()))
+
+    def test_companion_log_detail_only_exposes_protocol_codes(self):
+        self.assertEqual(companion_error_log_detail(RuntimeError("Responses WebSocket failed: model_not_found")),
+                         "Responses WebSocket failed: model_not_found")
+        self.assertEqual(companion_error_log_detail(RuntimeError("Responses WebSocket error")),
+                         "Responses WebSocket error")
+        self.assertEqual(companion_error_log_detail(RuntimeError("token=secret")), "")
+        self.assertEqual(companion_error_log_detail(ValueError("private response body")), "")
 
     def test_image_prompt_routing(self):
         for text in (

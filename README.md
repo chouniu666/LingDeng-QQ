@@ -10,7 +10,7 @@ QQ交流群：1039774166
 
 ## 从这里开始
 
-- [首次部署](#首次部署) 前准备 Unraid、Docker Compose、已就绪的 Hermes 和 GPT 兼容模型服务。对照脚本检查路径、服务地址与专用网段。不要把运行数据放入仓库。
+- [首次部署与更新](#首次部署与更新) 使用 Unraid Docker 页面的用户模板，不通过 Compose Manager 启动本项目。先准备 Unraid、已就绪的 Hermes 和 GPT 兼容模型服务。不要把运行数据放入仓库。
 - 在「设置 → 动作权限 → 动作档案 → QQ 群管理」指定管理 QQ。逐群核验机器人身份，登记、接管后按需开启欢迎、问答、群规、日报和广告复核。仅允许接管机器人有管理权限的群。
 - 在「动作权限 → QQ 群管理 → 梦幻精灵 · QQ 专用 AI」填写服务地址，点击「获取模型列表」。列表从当前表单读取，按服务标记和名称区分对话、生图与编辑、语音识别和合成。对话支持 DeepSeek、Claude、Gemini、GPT 等。展开「其他模型」可查看其余型号。没有候选时仍可手填。切换服务地址需提供该服务的密钥。选择或手填后点击「保存梦幻精灵配置」，看到回读结果后下次对话即生效。无须保存下方的动作档案。可用模型和具体接口以服务实测为准。
 - 在「日志与事件」点击统计项筛选。没有产生事件的 732/16、528/38 通知，以及仅跳过一个字段且保留可读正文、无不支持元素的群消息归入信息。兼容性提示可筛选查看，仍保留记录和重复计数。解码失败、异常丢弃、连接中断和清理失败仍需排查。旧日志保留原级别。
@@ -51,7 +51,7 @@ QQ交流群：1039774166
 - 从「设置 → 动作权限 → 动作档案 → QQ 群管理」开始。请阅读[群管操作手册](QQ群管理.md)。
 
 - Windows 可运行 `login-qq.cmd` 打开主号扫码页，`secondary.cmd` 打开主面板启停副号。
-- 可信局域网直接打开 http://192.0.2.10:5099/ 。HTTP 不加密，请勿将端口转发到公网。也可以运行 `open-panel.cmd` 建立 SSH 隧道，在本机打开 http://127.0.0.1:5099/ 。助手会在本机终端显示初始密码。建议通过隧道完成首次登录，阅读使用须知和数据说明并设置新密码。关闭窗口会结束转发。地址与当前局域网绑定，换主机前请检查脚本和 Compose。
+- 可信局域网直接打开 http://192.0.2.10:5099/ 。HTTP 不加密，请勿将端口转发到公网。也可以运行 `open-panel.cmd` 建立 SSH 隧道，在本机打开 http://127.0.0.1:5099/ 。助手会在本机终端显示初始密码。建议通过隧道完成首次登录，阅读使用须知和数据说明并设置新密码。关闭窗口会结束转发。地址与当前局域网绑定，换主机前请检查脚本和 Unraid 模板。
 - 容器健康表示服务能响应。扫码状态请看面板。主号档案见 `control/registry.json`，当前档案的 `bot/startup-result.json` 记录启动状态。等待登录时不要反复重启。
 
 ### 客服目录与人工答复
@@ -117,46 +117,21 @@ docker exec -i -u 99:100 -e HOME=/opt/data -w /opt/hermes hermes /opt/hermes/.ve
 
 Hermes 仅接收已绑定好友的文字私聊。该好友兼任群管时用 /hermes 加问题明确指定。管理 QQ 由网页独立设置。群内真实 @ 机器人加内容的命令和管理 QQ 私聊的 # 命令由单独的 qqdesk 服务处理。Hermes 最高权限私聊可用 /qq 管理 及 qq_manage，模型只能查询和预览，必须由用户本人直接发送操作或确认。
 
-## 首次部署
+## 首次部署与更新
 
-先在解压的源码目录执行 `bash public-host.sh "$UNRAID_IP"`，把变量设为自己的服务器局域网 IPv4 地址。仓库中的 `192.0.2.10` 为文档示例。请核对同主机的 3000 模型端口、8080 搜索端口和 Hermes 目录，修改后只在本地构建。不要将替换后的文件推到公共仓库。
+本项目在 Unraid 上通过 Docker 页面的用户模板管理容器。步骤、网络和数据目录见[Unraid 模板说明](unraid/README.md)。模板保留现有 appdata 挂载，并使用可更新的版本标签，让 Docker 页面的 **Check for Updates** 检查镜像摘要。拉取和重建由管理员在 Docker 页面手动完成。
 
-需要 x86-64 Unraid、Docker Compose、curl、jq、unzip，Hermes 使用 host 网络且运行用户为 99:100，Python 有 websockets 15。先确认网段及端口空闲。仓库内的路径是当前主机的部署约定。首次安装示意如下。
-
-```bash
-# 从腾讯官网下载与 release.conf 匹配的 amd64 包，检查上游版本和使用条款
-bash build.sh /path/to/qq.deb
-docker network create --subnet 172.23.0.0/16 --gateway 172.23.0.1 neronet_private
-# 仅在没有旧配置时执行，替换为本机账号
-bash configure.sh "$PRIMARY_QQ" "$OWNER_QQ"
-P=/boot/config/plugins/compose.manager/projects/neronet
-mkdir -m 700 "$P"
-cp docker-compose.yml "$P/"
-docker pull python:3.13-slim-bookworm
-docker pull nginx:stable-alpine
-bash build-qqdesk.sh
-bash configure-qqdesk.sh
-printf neronet > "$P/name"
-docker compose -f "$P/docker-compose.yml" up -d --no-build neronet qqdesk qqdesk-panel
-# 在 5099 完成管理密码和协议设置。此时不必扫码。
-docker compose -f "$P/docker-compose.yml" stop
-bash setup-dual.sh "$SECONDARY_QQ"
-docker compose -f "$P/docker-compose.yml" up -d --no-build
-# 加载新的 Hermes 适配器及主账号配置
-docker exec -u 99:100 -e HOME=/opt/data -w /opt/hermes hermes /opt/hermes/.venv/bin/python -c 'from hermes_cli.plugins_activation import reload_running_gateway; print((reload_running_gateway() or {}).get("platforms_restarted"))'
-```
-
-已有旧版双容器部署时，先构建新镜像并停止两个旧副号服务。运行一次 `bash migrate-profiles.sh` 校验挂载并迁移，旧副号容器将移除，账号与群管数据保留。更新 Hermes 插件后重新启动编排并重新加载网关插件。切勿重复执行迁移。身份配置与本地备份不得上传仓库。
+若是全新安装，`configure.sh` 和 `configure-qqdesk.sh` 只准备本机账号、Hermes 接入和 bot 配置，不会启动 QQ 容器。`configure-qqdesk.sh` 仅备份 QQ 配置文件，不备份容器。已在使用的服务器不要重复运行首次配置脚本。
 
 ## 群管服务
 
-个人非官方扩展 [NeroNet](https://github.com/RinkaSK/NeroNet)。只在本机构建，不发布镜像。保留原始基础镜像，在本地派生镜像中修改上层。qqdesk-panel 在 5099 和 5101 转发页面，提供本地编译的总览和设置视图。群管请求只接收同源 JSON，在转交独立群管服务前，使用原有动作档案接口检查登录。专用网桥固定 NeroNet 为 .2、qqdesk 为 .3、面板为 .4。不要在这个网桥加入其他容器。QQ 群管不向局域网开放独立端口。WebUI 使用 HTTP，仅限可信局域网或本地隧道。登录频率限制可能按代理地址共享。
+个人非官方扩展 [NeroNet](https://github.com/RinkaSK/NeroNet)。QQ 运行时依赖已核验的 NeroNet 发行包，项目源码不含 QQ 安装包。GitHub Actions 构建并发布 qqdesk 和面板镜像，并为模板维护可更新的版本标签。qqdesk-panel 在 5099 和 5101 转发页面，提供本地编译的总览和设置视图。群管请求只接收同源 JSON，在转交独立群管服务前，使用原有动作档案接口检查登录。专用网桥固定 NeroNet 为 .2、qqdesk 为 .3、面板为 .4。不要在这个网桥加入其他容器。QQ 群管不向局域网开放独立端口。WebUI 使用 HTTP，仅限可信局域网或本地隧道。登录频率限制可能按代理地址共享。
 
-群管配置、限额及签到计数保存在 qqdesk/state。qqdesk/config 的认证和局域网模型凭据由 configure-qqdesk.sh 写入，更新模型或密钥后重新运行。该脚本同步覆盖 Compose，在运行前保留当前自定义配置并检查差异。Hermes 的 qqdesk-local.key 只允许网关用户读取。不要把上述文件或备份上传到仓库。更换联系人后需单独核对 Hermes 最高权限。更新 NeroNet 时核对面板资源路径及组件接口，先验证再发布。
+群管配置、限额及签到计数保存在 qqdesk/state。qqdesk/config 的认证和局域网模型凭据由 configure-qqdesk.sh 写入，更新模型或密钥后可重新运行。该脚本先备份 QQ 配置文件，再写入配置，不操作容器。Hermes 的 qqdesk-local.key 只允许网关用户读取。不要把上述文件或备份上传到仓库。更换联系人后需单独核对 Hermes 最高权限。更新 NeroNet 时核对面板资源路径及组件接口，先验证再发布。
 
 ## 维护
 
-每天 UTC 04:35（北京时间 12:35）检查上游发布并在 GitHub Actions 摘要显示结果。推送时也会检查编排、Shell 语法和模拟消息权限。更新需要手动审核新版本、兼容性、许可和校验值，修改 release.conf 和 Compose 标签后，在 Unraid 上本地构建。工作流不会登录服务器、发布镜像或更新在线容器。
+每天 UTC 04:35（北京时间 12:35）检查上游发布并在 GitHub Actions 摘要显示结果。推送时检查 Shell 语法、模板 XML 和模拟消息权限，并构建与发布带提交号的镜像以及 Unraid 使用的可更新版本标签。工作流不会登录服务器或更新在线容器。Unraid 的拉取和容器重建仍由管理员手动操作。
 
 群里先 @机器人，管理 QQ 可以直接私聊。试试「联网搜索看看官服最近更新了啥？玩家怎么吐槽的？」或「搜一下 Python 官网」。联网开关在「梦幻精灵 · QQ 专用 AI」。询问梦幻西游电脑版近期维护时优先读取网易公告，只有问及玩家反响才额外检索讨论。回复附上检索到的来源。没有可靠讨论时会说明缺口。普通检索只传本次问题的关键词，先请求 SearXNG，必要时请求 DuckDuckGo。请勿在检索词中包含隐私信息。「不要联网」可跳过本次检索。
 

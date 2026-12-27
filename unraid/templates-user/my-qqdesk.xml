@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>qqdesk</Name>
+  <Repository>chouniu666666/lingdeng-qq:qqdesk-unofficial-1.2.11</Repository>
+  <Registry>https://hub.docker.com/r/chouniu666666/lingdeng-qq</Registry>
+  <Network>custom:neronet_private</Network>
+  <MyIP>172.23.0.3</MyIP>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/chouniu666/LingDeng-QQ/issues</Support>
+  <Project>https://github.com/chouniu666/LingDeng-QQ</Project>
+  <Overview>LingDeng QQ bot and companion service. Keeps bot configuration, state, Hermes control files, and DeepSeek Harness data on the existing appdata share.</Overview>
+  <Category>Network:Other</Category>
+  <WebUI></WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/chouniu666/LingDeng-QQ/main/unraid/templates-user/my-qqdesk.xml</TemplateURL>
+  <Icon></Icon>
+  <ExtraParams>--init --user=1000:1000 --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp:uid=1000,gid=1000,mode=700</ExtraParams>
+  <PostArgs></PostArgs>
+  <CPUset></CPUset>
+  <DateInstalled></DateInstalled>
+  <DonateText></DonateText>
+  <DonateLink></DonateLink>
+  <Requires></Requires>
+  <Config Name="Timezone" Target="TZ" Default="Asia/Shanghai" Mode="" Description="Container timezone" Type="Variable" Display="always" Required="true" Mask="false">Asia/Shanghai</Config>
+  <Config Name="Primary control" Target="/control" Default="" Mode="rw" Description="Primary QQ control files" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/control</Config>
+  <Config Name="Primary QQ config" Target="/config" Default="" Mode="ro" Description="Primary bot and model configuration" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/qqdesk/config</Config>
+  <Config Name="Primary QQ state" Target="/state" Default="" Mode="rw" Description="Primary bot state and companion database" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/qqdesk/state</Config>
+  <Config Name="Secondary control" Target="/control2" Default="" Mode="rw" Description="Secondary QQ control files" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/secondary/control</Config>
+  <Config Name="Secondary QQ config" Target="/config2" Default="" Mode="ro" Description="Secondary bot configuration" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/secondary/qqdesk/config</Config>
+  <Config Name="Secondary QQ state" Target="/state2" Default="" Mode="rw" Description="Secondary bot state" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/secondary/qqdesk/state</Config>
+  <Config Name="DeepSeek Harness" Target="/workspace/deepseek-harness" Default="" Mode="rw" Description="Restricted local development workspace" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/neronet/deepseek-harness</Config>
+</Container>
