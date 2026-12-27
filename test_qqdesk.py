@@ -39,6 +39,8 @@ class TestDesk(unittest.IsolatedAsyncioTestCase):
         import urllib.error
         self.assertIn("API 密钥",model_failure(urllib.error.HTTPError(
             "https://private.example/v1/chat/completions",401,"unauthorized",{},None)))
+        self.assertIn("Responses WebSocket",model_failure(urllib.error.HTTPError(
+            "wss://private.example/v1/responses",403,"forbidden",{},None)))
         self.assertIn("限流",model_failure(urllib.error.HTTPError(
             "https://private.example/v1/chat/completions",429,"limited",{},None)))
         self.assertIn("HTTP 503",model_failure(urllib.error.HTTPError(

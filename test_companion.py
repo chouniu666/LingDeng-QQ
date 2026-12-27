@@ -250,22 +250,27 @@ class CompanionTests(unittest.TestCase):
         with patch.object(c, "_config", return_value={
                 "base_url": "https://api.pirten.com/v1", "key": "test-secret",
                 "model": "gpt-6.3-astra", "api_protocol": "responses"}), \
-             patch("urllib.request.build_opener") as opener:
-            response = opener.return_value.open.return_value.__enter__.return_value
-            response.read.return_value = json.dumps({
-                "output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}]
-            }).encode()
+             patch("websockets.sync.client.connect") as connect:
+            websocket = connect.return_value.__enter__.return_value
+            websocket.recv.return_value = json.dumps({
+                "type": "response.completed",
+                "response": {"output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}]},
+            })
             result = c._request("/chat/completions", {
                 "model": "gpt-6.3-astra",
                 "messages": [{"role": "user", "content": "只回复 OK"}],
                 "stream": False, "max_completion_tokens": 16, "reasoning_effort": "high",
             })
-        request = opener.return_value.open.call_args.args[0]
-        self.assertTrue(request.full_url.endswith("/responses"))
-        payload = json.loads(request.data)
-        self.assertEqual(payload["input"][0]["content"], "只回复 OK")
-        self.assertEqual(payload["max_output_tokens"], 16)
-        self.assertEqual(payload["reasoning"], {"effort": "high"})
+        self.assertEqual(connect.call_args.args[0], "wss://api.pirten.com/v1/responses")
+        headers = connect.call_args.kwargs["additional_headers"]
+        self.assertEqual(headers["Authorization"], "Bearer test-secret")
+        self.assertEqual(headers["x-openai-actor-authorization"], "local-image-extension")
+        self.assertEqual(headers["OpenAI-Beta"], "responses_websockets=2026-02-06")
+        payload = json.loads(websocket.send.call_args.args[0])
+        self.assertEqual(payload["type"], "response.create")
+        self.assertEqual(payload["response"]["input"][0]["content"], "只回复 OK")
+        self.assertEqual(payload["response"]["max_output_tokens"], 16)
+        self.assertEqual(payload["response"]["reasoning"], {"effort": "high"})
         self.assertEqual(result["choices"][0]["message"]["content"], "OK")
 
     def test_models_preview_and_failure(self):

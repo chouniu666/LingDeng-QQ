@@ -33,6 +33,8 @@ def model_failure(error):
     if isinstance(error, urllib.error.HTTPError):
         status = error.code
         if status in (401, 403):
+            if error.url and error.url.endswith("/responses"):
+                return f"服务商拒绝了 OpenAI Responses WebSocket 连接（HTTP {status}）。请确认服务商已为此账号开放 Responses WebSocket 权限。"
             return "模型服务拒绝了请求，请检查灵灯 QQ 面板中的 API 密钥和模型权限。"
         if status == 429:
             return "模型服务当前限流或额度不足，请稍后重试或检查服务额度。"

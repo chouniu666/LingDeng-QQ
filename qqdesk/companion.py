@@ -373,15 +373,14 @@ class Companion:
     def _request(self, path, body, timeout=60, limit=2_000_000):
         cfg, base = self._api()
         if path == "/chat/completions" and cfg.get("api_protocol", "chat_completions") == "responses":
-            response_body = {"model": body["model"], "input": body.get("messages", []),
-                             "stream": False}
+            response_body = {"model": body["model"], "input": body.get("messages", [])}
             if "max_tokens" in body:
                 response_body["max_output_tokens"] = body["max_tokens"]
             if "max_completion_tokens" in body:
                 response_body["max_output_tokens"] = body["max_completion_tokens"]
             if body.get("reasoning_effort"):
                 response_body["reasoning"] = {"effort": body["reasoning_effort"]}
-            path, body = "/responses", response_body
+            return self._responses_websocket(base, cfg["key"], response_body, timeout, limit)
         req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={
             "Authorization": "Bearer " + cfg["key"], "Content-Type": "application/json"})
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect())
@@ -409,6 +408,61 @@ class Companion:
                 if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
                     raise
                 time.sleep(0.5 * (attempt + 1))
+
+    @staticmethod
+    def _responses_websocket(base, key, body, timeout, limit):
+        """Use the Responses WebSocket transport supported by coding providers.
+
+        Some OpenAI-compatible gateways allow Responses only through their
+        coding-client WebSocket path. Keep this synchronous because companion
+        requests already run in a worker thread.
+        """
+        from websockets.exceptions import InvalidStatus
+        from websockets.sync.client import connect
+
+        parsed = urllib.parse.urlsplit(base)
+        scheme = "wss" if parsed.scheme == "https" else "ws"
+        uri = urllib.parse.urlunsplit((scheme, parsed.netloc, parsed.path.rstrip("/") + "/responses", "", ""))
+        headers = {"Authorization": "Bearer " + key,
+                   "x-openai-actor-authorization": "local-image-extension",
+                   "OpenAI-Beta": "responses_websockets=2026-02-06"}
+        event = {"type": "response.create", "response": body}
+        try:
+            with connect(uri, additional_headers=headers, open_timeout=min(timeout, 20),
+                         close_timeout=5, max_size=limit, proxy=None) as websocket:
+                websocket.send(json.dumps(event, separators=(",", ":")))
+                while True:
+                    raw = websocket.recv(timeout=timeout)
+                    if not isinstance(raw, str) or len(raw.encode("utf-8")) > limit:
+                        raise Unavailable()
+                    message = json.loads(raw)
+                    if not isinstance(message, dict):
+                        continue
+                    kind = message.get("type")
+                    if kind == "error":
+                        error = message.get("error") or {}
+                        code = error.get("code") if isinstance(error, dict) else None
+                        raise RuntimeError("Responses WebSocket error" + (": " + str(code) if code else ""))
+                    if kind == "response.failed":
+                        error = (message.get("response") or {}).get("error") or {}
+                        code = error.get("code") if isinstance(error, dict) else None
+                        raise RuntimeError("Responses WebSocket failed" + (": " + str(code) if code else ""))
+                    if kind == "response.completed":
+                        result = message.get("response") or {}
+                        answer = result.get("output_text")
+                        if not isinstance(answer, str):
+                            parts = []
+                            for item in result.get("output", []):
+                                if isinstance(item, dict):
+                                    for part in item.get("content", []):
+                                        if isinstance(part, dict) and isinstance(part.get("text"), str):
+                                            parts.append(part["text"])
+                            answer = "".join(parts)
+                        return {"choices": [{"message": {"content": answer}}]}
+        except InvalidStatus as error:
+            raise urllib.error.HTTPError(uri, error.response.status_code,
+                                         "Responses WebSocket handshake rejected",
+                                         error.response.headers, None) from None
 
     def _url(self, url, timeout=45):
         parsed = urllib.parse.urlsplit(url)
