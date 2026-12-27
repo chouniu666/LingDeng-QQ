@@ -282,9 +282,11 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(headers["OpenAI-Beta"], "responses_websockets=2026-02-06")
         payload = json.loads(websocket.send.call_args.args[0])
         self.assertEqual(payload["type"], "response.create")
-        self.assertEqual(payload["response"]["input"][0]["content"], "只回复 OK")
-        self.assertEqual(payload["response"]["max_output_tokens"], 16)
-        self.assertEqual(payload["response"]["reasoning"], {"effort": "high"})
+        self.assertEqual(payload["model"], "gpt-6.3-astra")
+        self.assertEqual(payload["input"][0]["content"], "只回复 OK")
+        self.assertEqual(payload["max_output_tokens"], 16)
+        self.assertEqual(payload["reasoning"], {"effort": "high"})
+        self.assertNotIn("response", payload)
         self.assertEqual(result["choices"][0]["message"]["content"], "OK")
 
     def test_models_preview_and_failure(self):

@@ -426,7 +426,11 @@ class Companion:
         headers = {"Authorization": "Bearer " + key,
                    "x-openai-actor-authorization": "local-image-extension",
                    "OpenAI-Beta": "responses_websockets=2026-02-06"}
-        event = {"type": "response.create", "response": body}
+        # Responses WebSocket client events carry the request fields at the
+        # top level. The nested `response` object is used by server events
+        # such as `response.completed`, and providers reject it in create
+        # events as a request with no model.
+        event = {"type": "response.create", **body}
         try:
             with connect(uri, additional_headers=headers, open_timeout=min(timeout, 20),
                          close_timeout=5, max_size=limit, proxy=None) as websocket:
