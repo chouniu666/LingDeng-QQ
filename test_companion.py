@@ -244,6 +244,30 @@ class CompanionTests(unittest.TestCase):
                     self.assertNotIn("max_completion_tokens",body)
                 c.close()
 
+    def test_responses_protocol_routes_to_responses_and_normalizes_text(self):
+        c = Companion(None, ":memory:")
+        self.addCleanup(c.close)
+        with patch.object(c, "_config", return_value={
+                "base_url": "https://api.pirten.com/v1", "key": "test-secret",
+                "model": "gpt-6.3-astra", "api_protocol": "responses"}), \
+             patch("urllib.request.build_opener") as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = json.dumps({
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}]
+            }).encode()
+            result = c._request("/chat/completions", {
+                "model": "gpt-6.3-astra",
+                "messages": [{"role": "user", "content": "只回复 OK"}],
+                "stream": False, "max_completion_tokens": 16, "reasoning_effort": "high",
+            })
+        request = opener.return_value.open.call_args.args[0]
+        self.assertTrue(request.full_url.endswith("/responses"))
+        payload = json.loads(request.data)
+        self.assertEqual(payload["input"][0]["content"], "只回复 OK")
+        self.assertEqual(payload["max_output_tokens"], 16)
+        self.assertEqual(payload["reasoning"], {"effort": "high"})
+        self.assertEqual(result["choices"][0]["message"]["content"], "OK")
+
     def test_models_preview_and_failure(self):
         c=Companion(None,":memory:")
         self.addCleanup(c.close)

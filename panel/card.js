@@ -4,7 +4,7 @@ function LocalQQDesk({api}) {
         [notice,setNotice]=state(""), [gid,setGid]=state(""), [checked,setChecked]=state(null),
         [picked,pick]=state(""), [first,setFirst]=state(""), [second,setSecond]=state(""),
         [delegate,grant]=state("禁言"), [who,setWho]=state(""), [provider,setProvider]=state(""),
-        [base,setBase]=state(""), [model,setModel]=state(""), [thinking,setThinking]=state("medium"),
+        [base,setBase]=state(""), [model,setModel]=state(""), [protocol,setProtocol]=state("chat_completions"), [thinking,setThinking]=state("medium"),
         [imageModel,setImageModel]=state(""), [audioModel,setAudioModel]=state(""), [ttsModel,setTtsModel]=state(""),
         [memoryDays,setMemoryDays]=state(7), [web,setWeb]=state(true), [key,setKey]=state(""), [models,setModels]=state({}),
         [soul,setSoul]=state(""),
@@ -22,7 +22,7 @@ function LocalQQDesk({api}) {
         if(op==="list"){setModels({});setFetchMsg("");setSaveMsg("");}
         else setSaveMsg("已保存并回读 · "+r.companion.model+" · 下次对话生效");
       }
-      if(r.companion && (op==='list'||op==='companion-save')){setProvider(r.companion.provider||"");setBase(r.companion.base_url||"");setModel(r.companion.model||"");setThinking(r.companion.thinking||"medium");setImageModel(r.companion.image_model||"");setAudioModel(r.companion.audio_model||"");setTtsModel(r.companion.tts_model||"");setMemoryDays(r.companion.memory_days??7);setWeb(r.companion.web!==false);}
+      if(r.companion && (op==='list'||op==='companion-save')){setProvider(r.companion.provider||"");setBase(r.companion.base_url||"");setModel(r.companion.model||"");setProtocol(r.companion.api_protocol||"chat_completions");setThinking(r.companion.thinking||"medium");setImageModel(r.companion.image_model||"");setAudioModel(r.companion.audio_model||"");setTtsModel(r.companion.tts_model||"");setMemoryDays(r.companion.memory_days??7);setWeb(r.companion.web!==false);}
       if(r.companion && ["list","soul-save","soul-reset","soul-restore"].includes(op)) setSoul(r.companion.soul||"");
       setChecked(r.checked||null);
       if(op==="register") {pick(args.g);setGid("");}
@@ -77,7 +77,7 @@ function LocalQQDesk({api}) {
     e.preventDefault();
     if(busy)return;
     setSaveMsg("正在保存并核对…");
-    return run("companion-save",{provider,base_url:base,model,thinking,image_model:imageModel,audio_model:audioModel,
+    return run("companion-save",{provider,base_url:base,model,api_protocol:protocol,thinking,image_model:imageModel,audio_model:audioModel,
       tts_model:ttsModel,memory_days:memoryDays===""?null:Number(memoryDays),web,key},"梦幻精灵配置已保存。");
   }
   const row={display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"},
@@ -185,6 +185,8 @@ function LocalQQDesk({api}) {
             h("div",{className:"ld-connect"},
               h("label",null,"提供商",h("input",{"aria-label":"提供商",placeholder:"OpenAI 兼容",value:provider,disabled:busy,onChange:edit(setProvider)})),
               h("label",null,"API 地址",h("input",{"aria-label":"API 地址",placeholder:"https://…/v1",value:base,disabled:busy,spellCheck:false,onChange:edit(setBase,true)})),
+              h("label",null,"API 协议",h("select",{"aria-label":"API 协议",value:protocol,disabled:busy,onChange:edit(setProtocol,true)},
+                h("option",{value:"chat_completions"},"OpenAI Chat Completions"),h("option",{value:"responses"},"OpenAI Responses"))),
               h("label",null,"API 密钥",h("input",{"aria-label":"API 密钥",type:"password",autoComplete:"new-password",placeholder:"原地址留空沿用",value:key,disabled:busy,onChange:edit(setKey,true)}))),
             line(btn("获取模型列表",loadModels,false,!base.trim()),h("span",{role:fetchMsg.startsWith("读取失败")?"alert":"status"},fetchMsg||"按用途显示可选模型，获取列表不会改变已填内容。")),
             h("div",{className:"ld-fields"},

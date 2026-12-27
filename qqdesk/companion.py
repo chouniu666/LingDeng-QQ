@@ -372,6 +372,16 @@ class Companion:
 
     def _request(self, path, body, timeout=60, limit=2_000_000):
         cfg, base = self._api()
+        if path == "/chat/completions" and cfg.get("api_protocol", "chat_completions") == "responses":
+            response_body = {"model": body["model"], "input": body.get("messages", []),
+                             "stream": False}
+            if "max_tokens" in body:
+                response_body["max_output_tokens"] = body["max_tokens"]
+            if "max_completion_tokens" in body:
+                response_body["max_output_tokens"] = body["max_completion_tokens"]
+            if body.get("reasoning_effort"):
+                response_body["reasoning"] = {"effort": body["reasoning_effort"]}
+            path, body = "/responses", response_body
         req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={
             "Authorization": "Bearer " + cfg["key"], "Content-Type": "application/json"})
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),_NoRedirect())
@@ -380,7 +390,21 @@ class Companion:
                 with opener.open(req, timeout=timeout) as r:
                     raw=r.read(limit+1)
                     if len(raw)>limit: raise Unavailable()
-                    return json.loads(raw)
+                    result = json.loads(raw)
+                    if path == "/responses":
+                        if not isinstance(result, dict):
+                            raise Unavailable()
+                        answer = result.get("output_text")
+                        if not isinstance(answer, str):
+                            parts = []
+                            for item in result.get("output", []):
+                                if isinstance(item, dict):
+                                    for part in item.get("content", []):
+                                        if isinstance(part, dict) and isinstance(part.get("text"), str):
+                                            parts.append(part["text"])
+                            answer = "".join(parts)
+                        return {"choices": [{"message": {"content": answer}}]}
+                    return result
             except urllib.error.HTTPError as error:
                 if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
                     raise
@@ -424,6 +448,7 @@ class Companion:
     def settings(self):
         cfg = self._config()
         return {"provider":cfg.get("provider", "局域网 OpenAI 兼容"), "base_url":cfg.get("base_url", "http://10.0.0.200:3000/v1"),
+                "api_protocol":cfg.get("api_protocol", "chat_completions"),
                 "model":cfg.get("model", ""), "thinking":cfg.get("thinking", "medium"),
                 "image_model":cfg.get("image_model", ""), "audio_model":cfg.get("audio_model", ""), "tts_model":cfg.get("tts_model", ""),
                 "web":str(cfg.get("web", "1")).lower() not in ("0","false","off"),
@@ -630,8 +655,10 @@ class Companion:
         require(type(days) is int and 0<=days<=365, "短期对话记录保留 0 到 365 天。")
         provider = req.get("provider","OpenAI 兼容")
         require(isinstance(provider,str) and len(provider.strip())<=80,"提供商名称最多 80 字。")
+        api_protocol = req.get("api_protocol", "chat_completions")
+        require(api_protocol in ("chat_completions", "responses"), "API 协议无效。")
         vals = dict(provider=provider.strip() or "OpenAI 兼容",thinking=thinking,
-                    companion_memory_days=str(days),web="1" if req.get("web") else "0")
+                    api_protocol=api_protocol, companion_memory_days=str(days),web="1" if req.get("web") else "0")
         for name in ("model","image_model","audio_model","tts_model"):
             value = req.get(name,"")
             require(isinstance(value,str) and re.fullmatch(r"\S{0,160}",value.strip()),"模型 ID 不能含空格或超过 160 个字符。")
@@ -645,7 +672,7 @@ class Companion:
             self.db.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)",vals.items())
             saved = self.settings()
             require(all(saved[k]==vals[k] for k in ("provider","model","image_model","tts_model","audio_model","base_url","thinking"))
-                    and saved["web"]==(vals["web"]=="1") and saved["memory_days"]==days,"配置回读不一致，已取消本次保存。")
+                    and saved["api_protocol"]==api_protocol and saved["web"]==(vals["web"]=="1") and saved["memory_days"]==days,"配置回读不一致，已取消本次保存。")
         self.life.version += 1
         self.cleanup()
         return saved
