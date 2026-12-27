@@ -247,10 +247,10 @@ class CompanionTests(unittest.TestCase):
     def test_responses_protocol_routes_to_responses_and_normalizes_text(self):
         import sys
         import types
-        from unittest.mock import Mock
+        from unittest.mock import MagicMock, Mock
         c = Companion(None, ":memory:")
         self.addCleanup(c.close)
-        connect = Mock()
+        connect = MagicMock()
         websocket = connect.return_value.__enter__.return_value
         websocket.recv.return_value = json.dumps({
             "type": "response.completed",
